@@ -22,7 +22,7 @@ export function Price({ value, onChange }: { value: number; onChange: (value: nu
   return (
     <Field label="Precio">
       <span className="st-price"><span>$</span>
-        <input inputMode="numeric" value={value ? value.toLocaleString("es-ES").replace(/ /g, ".") : ""} placeholder="0"
+        <input inputMode="numeric" value={value ? String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ".") : ""} placeholder="0"
           onChange={(event) => onChange(Number(event.target.value.replace(/\D/g, "").slice(0, 7)) || 0)} />
       </span>
     </Field>

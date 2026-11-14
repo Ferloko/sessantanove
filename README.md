@@ -48,24 +48,32 @@ Prueba primero con `FLEECA_MODE=0` y pasa a `1` cuando todo funcione.
 No hay base de datos: los pedidos llegan al canal de Discord (pendiente → pagado) con cliente, artículos y
 número de pedido `SN-XXXXXXXX`.
 
-## Modo Creador (`/atelier`)
+## Atelier: editor visual (`/atelier`)
 
-La tienda se edita desde dentro, sin tocar código, en la página oculta **`/atelier`** (no hay ningún
-enlace a ella; se entra escribiendo la dirección).
+La tienda se edita desde dentro, viendo en todo momento cómo quedará publicada.
 
-1. La primera vez pulsa **«Primera vez: crear mi cuenta»**, regístrate con un correo autorizado y abre el
-   enlace de confirmación que llega por correo. Después inicia sesión.
-2. Edita **Portada**, **Categorías** (foto y bloques editoriales 2×2), **Colecciones** y **Productos**
-   (precio, colores, fotos por color, tallas, orden en la cuadrícula y tamaño 2×2).
-3. **Vista previa** enseña el borrador en la tienda solo en tu navegador. **Publicar** lo guarda para todos.
+**Cómo entrar** (no hay ningún enlace visible):
+- Haz **tres clics seguidos en la marca SN del pie de página**, o escribe `/atelier` en la dirección.
+- En el navegador donde ya has entrado alguna vez aparece abajo a la izquierda un botón discreto
+  «Editar en el Atelier».
 
-El contenido publicado y las fotos se guardan en el proyecto Supabase «sessanta-nove»
+**Cómo se usa**
+- A la derecha está la tienda real con tu borrador. **Haz clic en cualquier cosa** (portada, categoría,
+  colección, pieza, bloque editorial) para editarla en el panel de la izquierda.
+- **«+ Nueva pieza»** aparece al final de cada categoría y en su panel: la pieza se crea, se coloca la
+  primera y el cursor queda en su nombre. Su dirección (URL) se genera sola a partir del nombre.
+- **Fotos**: arrástralas al panel o **suéltalas directamente sobre una pieza** de la vista previa.
+- **Orden**: arrastra las piezas en la vista previa o usa ↑ ↓ en la lista de la categoría.
+- **Deshacer / rehacer**: botones ↶ ↷ o Ctrl+Z / Ctrl+Shift+Z.
+- «Navegar» permite moverte por la tienda como un cliente; «Móvil» la muestra a tamaño de teléfono.
+- **Publicar** comprueba que no falte nada (nombres, precios, colores), guarda y verifica que la tienda
+  ya sirve lo publicado. El borrador se guarda en tu navegador por si cierras la pestaña.
+
+El contenido y las fotos se guardan en el proyecto Supabase «sessanta-nove»
 ([`supabase/schema.sql`](supabase/schema.sql)). Solo pueden publicar los correos de la tabla `sn_admins`;
 para autorizar a otra persona, añade su correo ahí desde el editor SQL de Supabase. El servidor lee los
-precios publicados antes de cobrar.
-
-Mientras no se publique nada, la tienda muestra el contenido inicial de
-[`shared/seed.ts`](shared/seed.ts) (66+ piezas de prueba, 8 o más por categoría).
+precios publicados antes de cobrar. Mientras no se publique nada, la tienda muestra el contenido inicial de
+[`shared/seed.ts`](shared/seed.ts).
 
 ## Despliegue
 
