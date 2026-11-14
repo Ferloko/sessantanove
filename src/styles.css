@@ -111,7 +111,9 @@ img, svg { display: block; max-width: 100%; }
 
 /* ── Monograma de la casa (public/monogram.svg usado como máscara: el color es `color`) ── */
 .monogram { position: absolute; inset: 0; background: currentColor; -webkit-mask: url("/monogram.svg") center / var(--mono-size, 150px); mask: url("/monogram.svg") center / var(--mono-size, 150px); pointer-events: none; }
-.sn-mark { display: block; width: var(--mark-size, 44px); aspect-ratio: 1; background: currentColor; -webkit-mask: url("/sn.svg") center / contain no-repeat; mask: url("/sn.svg") center / contain no-repeat; }
+.sn-mark { display: block; width: var(--mark-size, 44px); aspect-ratio: 1067 / 1170; background: currentColor; -webkit-mask: url("/brand/sn-logo-mask.webp") center / contain no-repeat; mask: url("/brand/sn-logo-mask.webp") center / contain no-repeat; }
+/* Versión con serifa, para la marca en tamaño grande */
+.sn-mark.is-serif { aspect-ratio: 1049 / 1133; -webkit-mask-image: url("/brand/sn-logo-serif-mask.webp"); mask-image: url("/brand/sn-logo-serif-mask.webp"); }
 
 /* ── Láminas de producto (fondo de estudio) ── */
 .plate { position: relative; aspect-ratio: 4 / 5; display: grid; place-items: center; overflow: hidden; background: linear-gradient(168deg, #d9d9d7 0%, #ebebe9 42%, #f6f6f4 100%); }
@@ -504,7 +506,7 @@ img, svg { display: block; max-width: 100%; }
 /* Introducción de la casa */
 .intro { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: var(--ink); color: #f1eadf; transition: clip-path 1s var(--lux-io); clip-path: inset(0 0 0 0); }
 .intro.is-out { clip-path: inset(0 0 100% 0); }
-.intro .sn-mark { --mark-size: 64px; color: var(--gold); animation: intro-mark 1.1s var(--lux) both; }
+.intro .sn-mark { --mark-size: 84px; color: var(--gold); animation: intro-mark 1.1s var(--lux) both; }
 .intro-word { font-size: 13px; text-transform: uppercase; letter-spacing: 0.32em; padding-left: 0.32em; animation: intro-word 1.4s var(--lux) 0.15s both; }
 
 /* Carrusel de imágenes en cada pieza */

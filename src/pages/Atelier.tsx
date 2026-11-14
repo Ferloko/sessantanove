@@ -152,7 +152,7 @@ function Login() {
   return (
     <main className="at-login">
       <form onSubmit={submit}>
-        <span className="sn-mark" aria-hidden="true" />
+        <span className="sn-mark is-serif" aria-hidden="true" />
         <h1>Atelier</h1>
         <p className="muted">Editor de Sessanta Nove</p>
         <Field label="Correo"><input name="email" type="email" required autoComplete="email" /></Field>

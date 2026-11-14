@@ -49,7 +49,7 @@ function Intro() {
   if (phase === "off") return null;
   return (
     <div className={`intro ${phase === "out" ? "is-out" : ""}`} aria-hidden="true" onClick={() => setPhase("off")}>
-      <span className="sn-mark" />
+      <span className="sn-mark is-serif" />
       <span className="intro-word">Sessanta Nove</span>
     </div>
   );

@@ -204,7 +204,7 @@ function AtelierDoor() {
     clicks.current = [...clicks.current.filter((time) => now - time < 1200), now];
     if (clicks.current.length >= 3) { clicks.current = []; navigate("/atelier"); }
   };
-  return <span className="sn-mark atelier-door" aria-hidden="true" onClick={knock} />;
+  return <span className="sn-mark is-serif atelier-door" aria-hidden="true" onClick={knock} />;
 }
 
 export function Footer() {

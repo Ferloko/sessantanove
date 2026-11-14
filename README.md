@@ -75,6 +75,17 @@ para autorizar a otra persona, añade su correo ahí desde el editor SQL de Supa
 precios publicados antes de cobrar. Mientras no se publique nada, la tienda muestra el contenido inicial de
 [`shared/seed.ts`](shared/seed.ts).
 
+## Logo
+
+Los archivos del logo están en [`public/brand/`](public/brand) en WebP con fondo transparente:
+
+| Archivo | Uso |
+| --- | --- |
+| `sn-logo-black/white/gold.webp` | Logo SN geométrico (marca pequeña, estampado Monogramma) |
+| `sn-logo-serif-black/white/gold.webp` | Logo SN con serifa (introducción, pie, Atelier) |
+| `sn-logo-mask.webp`, `sn-logo-serif-mask.webp` | Versiones ligeras que la web usa como máscara (el color lo pone el CSS) |
+| `sn-icon-512.png`, `favicon.png`, `apple-touch-icon.png` | Icono dorado sobre negro |
+
 ## Despliegue
 
 Pensado para **Vercel**: importa el repositorio, añade las variables de entorno y despliega.
