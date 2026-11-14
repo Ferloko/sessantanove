@@ -57,7 +57,8 @@ export const products: Product[] = [...seed.products];
 
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 const slug = (value: unknown) => text(value, 60).toLowerCase().replace(/[^a-z0-9-]/g, "");
-const url = (value: unknown) => { const clean = text(value, 600); return /^(https:\/\/|\/)[^\s"'<>]*$/.test(clean) ? clean : ""; };
+// Solo https (o rutas propias). http se admite únicamente para localhost, en desarrollo.
+const url = (value: unknown) => { const clean = text(value, 600); return /^(https:\/\/|\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/)[^\s"'<>]*$/.test(clean) ? clean : ""; };
 const css = (value: unknown, fallback: string) => { const clean = text(value, 300); return clean && !/[;{}<>]|url\(/i.test(clean) ? clean : fallback; };
 const list = <T,>(value: unknown, max: number, map: (item: any) => T | null): T[] =>
   (Array.isArray(value) ? value.slice(0, max).map(map).filter((item): item is T => item !== null) : []);

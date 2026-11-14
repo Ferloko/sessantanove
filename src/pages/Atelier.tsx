@@ -1,485 +1,93 @@
-import { createClient, type Session } from "@supabase/supabase-js";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useLocation } from "wouter";
+import type { Session } from "@supabase/supabase-js";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Link } from "wouter";
+import { ART_KINDS, formatPrice, normalizeContent, type ArtKind, type Content, type Gender, type Product } from "../../shared/catalog";
+import { CONTENT_ROW } from "../../shared/config";
 import {
-  ART_KINDS, formatPrice, normalizeContent,
-  type ArtKind, type Category, type Content, type Editorial, type Gender, type Line, type Product, type ProductColor,
-} from "../../shared/catalog";
-import { CONTENT_ROW, IMAGE_BUCKET, SUPABASE_KEY, SUPABASE_URL } from "../../shared/config";
+  addCategory, addLine, addProduct, attachImages, clone, duplicateProduct, exists, findIssues, firstHex, move, moveProductBefore,
+  pageOf, PALETTE, parseTarget, renameCategory, renameLine, renameProduct, shade, shiftProduct, SIZE_PRESETS, targetOf,
+  type Issue, type Selection,
+} from "../atelier/model";
+import { supabase, uploadAll } from "../atelier/supabase";
+import { Area, Chips, Field, ImageDrop, Price, Section, Text, Toggle } from "../atelier/ui";
 import { Art } from "../components/ProductArt";
-import { getPublished, previewDraft, setPublished, stopPreview } from "../lib/content";
+import { getPublished, setPublished } from "../lib/content";
+import type { ToAtelier, ToStore } from "../lib/editBridge";
 
 /**
- * MODO CREADOR (/atelier) — página oculta para editar toda la tienda desde dentro.
- * Solo entra quien inicia sesión con un correo autorizado en la tabla `sn_admins` de Supabase;
- * las reglas de la base de datos impiden publicar o subir imágenes a cualquier otra persona.
+ * ATELIER — editor visual de la tienda.
+ * A la derecha, la tienda real mostrando el borrador tal y como quedará publicado; a la izquierda, el panel
+ * del elemento seleccionado. Solo entra quien inicia sesión con un correo de la tabla `sn_admins`; las reglas
+ * de la base de datos impiden publicar o subir fotos a cualquier otra persona.
  */
-const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 const DRAFT_KEY = "sn_draft";
-const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
-const slugify = (value: string) => value.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50);
-const firstHex = (value: string, fallback: string) => value.match(/#[0-9a-f]{6}/i)?.[0] ?? fallback;
-function shade(hex: string, amount: number): string {
-  const value = parseInt(hex.slice(1), 16);
-  const channel = (shift: number) => Math.max(0, Math.min(255, Math.round(((value >> shift) & 255) * (1 + amount)))).toString(16).padStart(2, "0");
-  return `#${channel(16)}${channel(8)}${channel(0)}`;
-}
-
-// ── Campos de formulario ──
-const Field = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => (
-  <label className="at-field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>
-);
-const Text = ({ label, value, onChange, hint, placeholder }: { label: string; value: string; onChange: (value: string) => void; hint?: string; placeholder?: string }) => (
-  <Field label={label} hint={hint}><input value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} /></Field>
-);
-const Area = ({ label, value, onChange, hint, rows = 3 }: { label: string; value: string; onChange: (value: string) => void; hint?: string; rows?: number }) => (
-  <Field label={label} hint={hint}><textarea rows={rows} value={value} onChange={(event) => onChange(event.target.value)} /></Field>
-);
-const Pick = ({ label, value, onChange, options }: { label: string; value: string; onChange: (value: string) => void; options: [string, string][] }) => (
-  <Field label={label}><select value={value} onChange={(event) => onChange(event.target.value)}>{options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></Field>
-);
-const Check = ({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) => (
-  <label className="at-check"><input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} /><span>{label}</span></label>
-);
-
-async function uploadImage(file: File): Promise<string> {
-  if (!file.type.startsWith("image/")) throw new Error("El archivo no es una imagen.");
-  if (file.size > 6 * 1024 * 1024) throw new Error("La imagen supera los 6 MB.");
-  const extension = (file.name.split(".").pop() ?? "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
-  const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${extension}`;
-  const { error } = await supabase.storage.from(IMAGE_BUCKET).upload(path, file, { cacheControl: "31536000", contentType: file.type });
-  if (error) throw new Error(`No se pudo subir la imagen: ${error.message}`);
-  return supabase.storage.from(IMAGE_BUCKET).getPublicUrl(path).data.publicUrl;
-}
-
-/** Una o varias imágenes con miniaturas, subida y borrado. */
-function Images({ label, value, onChange, multiple = false, hint }: { label: string; value: string[]; onChange: (value: string[]) => void; multiple?: boolean; hint?: string }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const pick = async (files: FileList | null) => {
-    if (!files?.length) return;
-    setBusy(true); setError("");
-    try {
-      const urls: string[] = [];
-      for (const file of Array.from(files).slice(0, multiple ? 8 : 1)) urls.push(await uploadImage(file));
-      onChange(multiple ? [...value, ...urls].slice(0, 8) : urls);
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "No se pudo subir la imagen.");
-    } finally {
-      setBusy(false);
-      if (input.current) input.current.value = "";
-    }
-  };
-  return (
-    <div className="at-field">
-      <span>{label}</span>
-      <div className="at-images">
-        {value.map((url, index) => (
-          <div key={url} className="at-thumb">
-            <img src={url} alt="" />
-            <button type="button" aria-label="Quitar imagen" onClick={() => onChange(value.filter((_, position) => position !== index))}>×</button>
-          </div>
-        ))}
-        {(multiple || value.length === 0) && <button type="button" className="at-add-image" disabled={busy} onClick={() => input.current?.click()}>{busy ? "Subiendo…" : "+ Subir foto"}</button>}
-        <input ref={input} type="file" accept="image/*" multiple={multiple} hidden onChange={(event) => void pick(event.target.files)} />
-      </div>
-      {hint && <small>{hint}</small>}
-      {error && <small className="at-error" role="alert">{error}</small>}
-    </div>
-  );
-}
-
-function Login() {
-  const [mode, setMode] = useState<"login" | "signup">("login");
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const email = String(form.get("email")); const password = String(form.get("password"));
-    setBusy(true); setMessage("");
-    const { data, error } = mode === "login" ? await supabase.auth.signInWithPassword({ email, password }) : await supabase.auth.signUp({ email, password });
-    setBusy(false);
-    if (error) setMessage(error.message === "Invalid login credentials" ? "Correo o contraseña incorrectos." : error.message === "Email not confirmed" ? "Confirma tu correo con el enlace que te enviamos y vuelve a iniciar sesión." : error.message);
-    else if (mode === "signup" && !data.session) { setMessage("Cuenta creada. Abre el enlace de confirmación que te hemos enviado por correo y después inicia sesión aquí."); setMode("login"); }
-  };
-  return (
-    <main className="at-login">
-      <form onSubmit={submit}>
-        <span className="sn-mark" aria-hidden="true" />
-        <h1>Atelier</h1>
-        <p className="muted">Modo Creador de Sessanta Nove</p>
-        <Field label="Correo"><input name="email" type="email" required autoComplete="email" /></Field>
-        <Field label="Contraseña"><input name="password" type="password" required minLength={8} autoComplete={mode === "login" ? "current-password" : "new-password"} /></Field>
-        {message && <p className="notice" role="alert">{message}</p>}
-        <button className="btn btn-solid btn-block" disabled={busy}>{busy ? "Un momento…" : mode === "login" ? "Iniciar sesión" : "Crear cuenta"}</button>
-        <button type="button" className="link" onClick={() => { setMode(mode === "login" ? "signup" : "login"); setMessage(""); }}>
-          {mode === "login" ? "Primera vez: crear mi cuenta" : "Ya tengo cuenta: iniciar sesión"}
-        </button>
-        <Link href="/" className="link">Volver a la tienda</Link>
-      </form>
-    </main>
-  );
-}
-
-type Section = "portada" | "categorias" | "colecciones" | "productos";
-const SECTIONS: [Section, string][] = [["portada", "Portada"], ["categorias", "Categorías"], ["colecciones", "Colecciones"], ["productos", "Productos"]];
 const GENDERS: [Gender, string][] = [["mujer", "Mujer"], ["hombre", "Hombre"], ["unisex", "Unisex"]];
 const ART_NAMES: Record<ArtKind, string> = {
-  bag: "Bolso de mano", tote: "Cabas", clutch: "Pochette", trunk: "Baúl / maleta", wallet: "Cartera", cardholder: "Tarjetero", blazer: "Americana", coat: "Abrigo",
+  bag: "Bolso", tote: "Cabas", clutch: "Pochette", trunk: "Baúl", wallet: "Cartera", cardholder: "Tarjetero", blazer: "Americana", coat: "Abrigo",
   shirt: "Camisa", dress: "Vestido", loafer: "Mocasín", heel: "Tacón", boot: "Botín", sneaker: "Zapatilla", belt: "Cinturón", scarf: "Pañuelo", sunglasses: "Gafas",
   watch: "Reloj", ring: "Anillo", necklace: "Collar", bracelet: "Pulsera", earrings: "Pendientes", perfume: "Perfume", candle: "Vela",
 };
 
-function Editor({ session }: { session: Session }) {
-  const [, navigate] = useLocation();
-  const [draft, setDraft] = useState<Content>(() => {
-    try { const saved = normalizeContent(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null")); if (saved) return saved; } catch { /* sin borrador */ }
-    return clone(getPublished());
-  });
-  const [section, setSection] = useState<Section>("productos");
-  const [status, setStatus] = useState<{ kind: "idle" | "busy" | "ok" | "error"; text?: string }>({ kind: "idle" });
-  const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(getPublished()), [draft, status]);
+// ── Historial (deshacer / rehacer) ──
+interface History { stack: Content[]; index: number; key: string; at: number }
+type Commit = (change: (next: Content) => void, key?: string) => void;
 
-  useEffect(() => { stopPreview(); }, []);
-  useEffect(() => { try { if (dirty) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); else localStorage.removeItem(DRAFT_KEY); } catch { /* sin almacenamiento */ } }, [draft, dirty]);
+function useHistory(initial: Content) {
+  const [history, setHistoryState] = useState<History>({ stack: [initial], index: 0, key: "", at: 0 });
+  // Copia síncrona del historial: así quien llama a `commit` ve el resultado al momento (p. ej. el id de una pieza nueva).
+  const ref = useRef(history);
+  const setHistory = useCallback((next: History) => { ref.current = next; setHistoryState(next); }, []);
+  /** Aplica un cambio. Los cambios seguidos con la misma `key` (p. ej. escribir en un campo) cuentan como uno solo al deshacer. */
+  const commit: Commit = useCallback((change, key = "") => {
+    const state = ref.current;
+    const next = clone(state.stack[state.index]);
+    change(next);
+    const now = Date.now();
+    const stack = state.stack.slice(0, state.index + 1);
+    if (key && key === state.key && now - state.at < 1500 && stack.length > 1) {
+      stack[stack.length - 1] = next;
+      setHistory({ stack, index: stack.length - 1, key, at: now });
+      return;
+    }
+    const grown = [...stack, next].slice(-100);
+    setHistory({ stack: grown, index: grown.length - 1, key, at: now });
+  }, [setHistory]);
+  const undo = useCallback(() => { const state = ref.current; setHistory({ ...state, index: Math.max(0, state.index - 1), key: "" }); }, [setHistory]);
+  const redo = useCallback(() => { const state = ref.current; setHistory({ ...state, index: Math.min(state.stack.length - 1, state.index + 1), key: "" }); }, [setHistory]);
+  const reset = useCallback((content: Content) => setHistory({ stack: [content], index: 0, key: "", at: 0 }), [setHistory]);
+  return { draft: history.stack[history.index], commit, undo, redo, reset, canUndo: history.index > 0, canRedo: history.index < history.stack.length - 1 };
+}
+
+// ── Vista previa: la tienda real en un iframe, escalada para verse a tamaño de escritorio ──
+type Device = "desktop" | "mobile";
+const PreviewFrame = ({ device, frame }: { device: Device; frame: React.RefObject<HTMLIFrameElement | null> }) => {
+  const box = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 1200, height: 800 });
   useEffect(() => {
-    const warn = (event: BeforeUnloadEvent) => { if (dirty) event.preventDefault(); };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
-
-  const update = (change: (next: Content) => void) => setDraft((current) => { const next = clone(current); change(next); return next; });
-
-  /** Devuelve los problemas que impedirían publicar (vacío = todo correcto). */
-  const problems = (): string[] => {
-    const issues: string[] = [];
-    const ids = new Set<string>();
-    for (const product of draft.products) {
-      const label = product.name || product.id || "Pieza sin nombre";
-      if (!product.id) issues.push(`«${label}» no tiene identificador.`);
-      else if (ids.has(product.id)) issues.push(`El identificador «${product.id}» está repetido.`);
-      ids.add(product.id);
-      if (!product.name.trim()) issues.push(`La pieza «${product.id}» no tiene nombre.`);
-      if (!Number.isInteger(product.price) || product.price < 1) issues.push(`«${label}» necesita un precio entero mayor que 0.`);
-      if (!product.colors.length) issues.push(`«${label}» necesita al menos un color.`);
-      if (product.colors.some((color) => !color.name.trim())) issues.push(`«${label}» tiene un color sin nombre.`);
-      if (new Set(product.colors.map((color) => color.name.trim())).size !== product.colors.length) issues.push(`«${label}» tiene colores con el mismo nombre.`);
-      if (!draft.categories.some((category) => category.slug === product.category)) issues.push(`«${label}» está en una categoría que ya no existe.`);
-    }
-    for (const group of [draft.categories, draft.lines]) {
-      const slugs = group.map((entry) => entry.slug);
-      if (slugs.some((slug) => !slug) || new Set(slugs).size !== slugs.length) issues.push("Hay categorías o colecciones con el identificador vacío o repetido.");
-      if (group.some((entry) => !entry.name.trim())) issues.push("Hay categorías o colecciones sin nombre.");
-    }
-    return issues;
-  };
-
-  const publish = async () => {
-    const issues = problems();
-    const clean = normalizeContent(draft);
-    if (issues.length || !clean) { setStatus({ kind: "error", text: issues.slice(0, 4).join(" ") || "El contenido no es válido." }); return; }
-    setStatus({ kind: "busy", text: "Publicando…" });
-    const { error } = await supabase.from("sn_content").upsert({ id: CONTENT_ROW, data: clean, updated_at: new Date().toISOString(), updated_by: session.user.id });
-    if (error) { setStatus({ kind: "error", text: `No se pudo publicar: ${error.message}` }); return; }
-    setPublished(clean);
-    setDraft(clone(clean));
-    setStatus({ kind: "ok", text: "Publicado. Los cambios ya están en la tienda." });
-  };
-
-  const changePassword = async () => {
-    const password = window.prompt("Nueva contraseña (mínimo 8 caracteres):");
-    if (password === null) return;
-    if (password.length < 8) { setStatus({ kind: "error", text: "La contraseña debe tener al menos 8 caracteres." }); return; }
-    const { error } = await supabase.auth.updateUser({ password });
-    setStatus(error ? { kind: "error", text: `No se pudo cambiar la contraseña: ${error.message}` } : { kind: "ok", text: "Contraseña cambiada." });
-  };
-
-  const preview = () => {
-    const clean = normalizeContent(draft);
-    if (!clean) { setStatus({ kind: "error", text: "El borrador tiene errores y no se puede previsualizar." }); return; }
-    previewDraft(clean);
-    navigate("/");
-  };
-
-  const discard = () => {
-    if (!window.confirm("¿Descartar todos los cambios sin publicar?")) return;
-    setDraft(clone(getPublished()));
-    setStatus({ kind: "idle" });
-  };
-
+    const element = box.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setSize({ width: entry.contentRect.width, height: entry.contentRect.height }));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const base = device === "desktop" ? 1440 : 390;
+  const scale = device === "desktop" ? Math.min(1, size.width / base) : Math.min(1, (size.height - 24) / 844, size.width / base);
+  const height = device === "desktop" ? size.height / scale : 844;
   return (
-    <div className="at">
-      <header className="at-bar">
-        <div className="at-brand"><span className="sn-mark" aria-hidden="true" /><strong>Atelier</strong><span className={`at-state ${dirty ? "is-dirty" : ""}`}>{dirty ? "Cambios sin publicar" : "Todo publicado"}</span></div>
-        <div className="at-actions">
-          <button className="at-btn" onClick={preview}>Vista previa</button>
-          <button className="at-btn" onClick={discard} disabled={!dirty}>Descartar</button>
-          <button className="at-btn at-btn-solid" onClick={() => void publish()} disabled={!dirty || status.kind === "busy"}>Publicar</button>
-          <button className="at-btn" onClick={() => void changePassword()}>Contraseña</button>
-          <button className="at-btn" onClick={() => void supabase.auth.signOut()}>Salir</button>
-        </div>
-      </header>
-      {status.text && <p className={`at-status is-${status.kind}`} role="status">{status.text}</p>}
-
-      <div className="at-body">
-        <nav className="at-nav" aria-label="Secciones">
-          {SECTIONS.map(([id, name]) => <button key={id} className={section === id ? "is-active" : ""} onClick={() => setSection(id)}>{name}</button>)}
-          <Link href="/">Ver la tienda</Link>
-        </nav>
-        <main className="at-main">
-          {section === "portada" && <HeroEditor draft={draft} update={update} />}
-          {section === "categorias" && <CategoriesEditor draft={draft} update={update} />}
-          {section === "colecciones" && <LinesEditor draft={draft} update={update} />}
-          {section === "productos" && <ProductsEditor draft={draft} update={update} />}
-        </main>
+    <div className={`st-stage is-${device}`} ref={box}>
+      <div className="st-device" style={{ width: base * scale, height: height * scale }}>
+        <iframe ref={frame} title="Vista previa de la tienda" src="/?atelier=1" style={{ width: base, height, transform: `scale(${scale})` }} />
       </div>
     </div>
   );
-}
+};
 
-interface EditorProps { draft: Content; update: (change: (next: Content) => void) => void }
-
-function HeroEditor({ draft, update }: EditorProps) {
-  return (
-    <section className="at-card">
-      <h2>Portada</h2>
-      <p className="muted">La imagen a pantalla completa que abre la tienda. Sin foto se muestra el monograma.</p>
-      <Images label="Foto de portada" value={draft.hero.image ? [draft.hero.image] : []} onChange={(urls) => update((next) => { next.hero.image = urls[0] ?? ""; })} hint="Horizontal, al menos 1920 px de ancho." />
-      <Text label="Etiqueta pequeña" value={draft.hero.eyebrow} onChange={(value) => update((next) => { next.hero.eyebrow = value; })} />
-      <Text label="Título" value={draft.hero.title} onChange={(value) => update((next) => { next.hero.title = value; })} />
-      <div className="at-row">
-        <Text label="Texto del enlace" value={draft.hero.cta} onChange={(value) => update((next) => { next.hero.cta = value; })} />
-        <Pick label="El enlace lleva a" value={draft.hero.href} onChange={(value) => update((next) => { next.hero.href = value; })}
-          options={[["/coleccion", "Toda la colección"], ["/mujer", "Mujer"], ["/hombre", "Hombre"], ...draft.lines.map((line): [string, string] => [`/linea/${line.slug}`, `Colección ${line.name}`]), ...draft.categories.map((category): [string, string] => [`/coleccion/${category.slug}`, category.name])]} />
-      </div>
-    </section>
-  );
-}
-
-function move<T>(items: T[], index: number, direction: -1 | 1) {
-  const target = index + direction;
-  if (target < 0 || target >= items.length) return;
-  [items[index], items[target]] = [items[target], items[index]];
-}
-const RowTools = ({ onUp, onDown, onDelete }: { onUp: () => void; onDown: () => void; onDelete: () => void }) => (
-  <div className="at-tools">
-    <button type="button" onClick={onUp} aria-label="Subir">↑</button>
-    <button type="button" onClick={onDown} aria-label="Bajar">↓</button>
-    <button type="button" onClick={onDelete} aria-label="Eliminar" className="is-danger">Eliminar</button>
-  </div>
-);
-
-function CategoriesEditor({ draft, update }: EditorProps) {
-  const add = () => update((next) => {
-    let slug = "nueva-categoria"; let count = 2;
-    while (next.categories.some((category) => category.slug === slug)) slug = `nueva-categoria-${count++}`;
-    next.categories.push({ slug, name: "Nueva categoría" });
-  });
-  const remove = (category: Category) => {
-    const used = draft.products.filter((product) => product.category === category.slug).length;
-    if (used) { window.alert(`«${category.name}» tiene ${used} piezas. Muévelas a otra categoría o elimínalas antes.`); return; }
-    if (window.confirm(`¿Eliminar la categoría «${category.name}»?`)) update((next) => { next.categories = next.categories.filter((entry) => entry.slug !== category.slug); });
-  };
-  return (
-    <>
-      <div className="at-head"><div><h2>Categorías</h2><p className="muted">Aparecen en la cuadrícula de la portada (4 por fila) y en el menú, en este orden.</p></div><button className="at-btn at-btn-solid" onClick={add}>+ Categoría</button></div>
-      {draft.categories.map((category, index) => {
-        const set = (change: (entry: Category) => void) => update((next) => change(next.categories[index]));
-        const editorials = category.editorials ?? [];
-        const count = draft.products.filter((product) => product.category === category.slug).length;
-        return (
-          <details key={index} className="at-card at-fold">
-            <summary><span>{category.name}</span><small>{count} piezas</small></summary>
-            <RowTools onUp={() => update((next) => move(next.categories, index, -1))} onDown={() => update((next) => move(next.categories, index, 1))} onDelete={() => remove(category)} />
-            <div className="at-row">
-              <Text label="Nombre" value={category.name} onChange={(value) => set((entry) => { entry.name = value; })} />
-              <Text label="Identificador (URL)" value={category.slug} hint="Solo minúsculas, números y guiones."
-                onChange={(value) => update((next) => { const slug = slugify(value); const previous = next.categories[index].slug; next.categories[index].slug = slug; next.products.forEach((product) => { if (product.category === previous) product.category = slug; }); })} />
-            </div>
-            <Images label="Foto de la categoría en la portada" value={category.image ? [category.image] : []} onChange={(urls) => set((entry) => { entry.image = urls[0]; })} hint="Vertical 4:5. Sin foto se usa la primera pieza de la categoría." />
-            <h3>Bloques editoriales (2×2) dentro de la cuadrícula</h3>
-            {editorials.map((block, position) => {
-              const setBlock = (change: (entry: Editorial) => void) => set((entry) => change(entry.editorials![position]));
-              return (
-                <div key={position} className="at-sub">
-                  <div className="at-row">
-                    <Text label="Título" value={block.title} onChange={(value) => setBlock((entry) => { entry.title = value; })} />
-                    <Text label="Texto" value={block.text ?? ""} onChange={(value) => setBlock((entry) => { entry.text = value; })} />
-                  </div>
-                  <div className="at-row">
-                    <Field label="Aparece tras la pieza n.º" hint="0 = al principio."><input type="number" min={0} max={count} value={block.position} onChange={(event) => setBlock((entry) => { entry.position = Math.max(0, Number(event.target.value) || 0); })} /></Field>
-                    <Field label="Color de fondo"><input type="color" value={firstHex(block.background, "#ece5d8")} onChange={(event) => setBlock((entry) => { entry.background = `linear-gradient(160deg, ${event.target.value}, ${shade(event.target.value, 0.12)})`; })} /></Field>
-                    <Check label="Texto en blanco" checked={Boolean(block.dark)} onChange={(checked) => setBlock((entry) => { entry.dark = checked; })} />
-                  </div>
-                  <Images label="Foto del bloque" value={block.image ? [block.image] : []} onChange={(urls) => setBlock((entry) => { entry.image = urls[0]; })} hint="Sin foto se muestra el monograma sobre el color de fondo." />
-                  <button type="button" className="link" onClick={() => set((entry) => { entry.editorials = entry.editorials!.filter((_, at) => at !== position); })}>Quitar bloque</button>
-                </div>
-              );
-            })}
-            <button type="button" className="at-btn" onClick={() => set((entry) => { entry.editorials = [...(entry.editorials ?? []), { title: "Nuevo bloque", background: "linear-gradient(160deg, #e9dfcd, #f6f1e7)", position: 0 }]; })}>+ Bloque editorial</button>
-          </details>
-        );
-      })}
-    </>
-  );
-}
-
-function LinesEditor({ draft, update }: EditorProps) {
-  const add = () => update((next) => {
-    let slug = "nueva-coleccion"; let count = 2;
-    while (next.lines.some((line) => line.slug === slug)) slug = `nueva-coleccion-${count++}`;
-    next.lines.push({ slug, name: "Nueva colección", eyebrow: "Colección", title: "Nueva colección", background: "radial-gradient(120% 90% at 60% 20%, #4a3324 0%, #241812 60%, #140e0b 100%)" });
-  });
-  return (
-    <>
-      <div className="at-head"><div><h2>Colecciones</h2><p className="muted">Cada colección tiene su bloque en la portada: foto grande, sus 4 primeras piezas y los botones Mujer / Hombre.</p></div><button className="at-btn at-btn-solid" onClick={add}>+ Colección</button></div>
-      {draft.lines.map((line, index) => {
-        const set = (change: (entry: Line) => void) => update((next) => change(next.lines[index]));
-        return (
-          <details key={index} className="at-card at-fold">
-            <summary><span>{line.name}</span><small>{draft.products.filter((product) => product.line === line.slug).length} piezas</small></summary>
-            <RowTools onUp={() => update((next) => move(next.lines, index, -1))} onDown={() => update((next) => move(next.lines, index, 1))}
-              onDelete={() => { if (window.confirm(`¿Eliminar la colección «${line.name}»? Sus piezas se conservan, sin colección.`)) update((next) => { next.products.forEach((product) => { if (product.line === line.slug) product.line = ""; }); next.lines.splice(index, 1); }); }} />
-            <div className="at-row">
-              <Text label="Nombre" value={line.name} onChange={(value) => set((entry) => { entry.name = value; })} />
-              <Text label="Identificador (URL)" value={line.slug} hint="Solo minúsculas, números y guiones."
-                onChange={(value) => update((next) => { const slug = slugify(value); const previous = next.lines[index].slug; next.lines[index].slug = slug; next.products.forEach((product) => { if (product.line === previous) product.line = slug; }); })} />
-            </div>
-            <div className="at-row">
-              <Text label="Etiqueta pequeña" value={line.eyebrow} onChange={(value) => set((entry) => { entry.eyebrow = value; })} />
-              <Text label="Título del bloque" value={line.title} onChange={(value) => set((entry) => { entry.title = value; })} />
-            </div>
-            <Images label="Foto del bloque" value={line.image ? [line.image] : []} onChange={(urls) => set((entry) => { entry.image = urls[0]; })} hint="Horizontal, al menos 1920 px. Sin foto se muestra el monograma sobre el color de fondo." />
-            <Field label="Color de fondo (sin foto)"><input type="color" value={firstHex(line.background, "#4a3324")} onChange={(event) => set((entry) => { entry.background = `radial-gradient(120% 90% at 60% 20%, ${event.target.value} 0%, ${shade(event.target.value, -0.5)} 60%, ${shade(event.target.value, -0.72)} 100%)`; })} /></Field>
-          </details>
-        );
-      })}
-    </>
-  );
-}
-
-function ProductsEditor({ draft, update }: EditorProps) {
-  const [category, setCategory] = useState(draft.categories[0]?.slug ?? "");
-  const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
-  const term = query.trim().toLowerCase();
-  const visible = draft.products.filter((product) => (term ? product.name.toLowerCase().includes(term) : product.category === category));
-  const index = draft.products.findIndex((product) => product.id === selected);
-  const product = index >= 0 ? draft.products[index] : undefined;
-  const set = (change: (entry: Product) => void) => update((next) => change(next.products[index]));
-
-  const add = () => {
-    let id = "nueva-pieza"; let count = 2;
-    while (draft.products.some((entry) => entry.id === id)) id = `nueva-pieza-${count++}`;
-    update((next) => { next.products.push({ id, name: "Nueva pieza", category, line: next.lines[0]?.slug ?? "", gender: "unisex", price: 1000, art: "bag", isNew: true, description: "", details: [], colors: [{ name: "Nero", hex: "#1b1917" }] }); });
-    setQuery(""); setSelected(id);
-  };
-  const duplicate = () => {
-    if (!product) return;
-    let id = `${product.id}-copia`; let count = 2;
-    while (draft.products.some((entry) => entry.id === id)) id = `${product.id}-copia-${count++}`;
-    update((next) => { next.products.splice(index + 1, 0, { ...clone(product), id, name: `${product.name} (copia)` }); });
-    setSelected(id);
-  };
-  /** Mueve la pieza una posición dentro de su categoría (el orden es el de la cuadrícula). */
-  const shift = (direction: -1 | 1) => update((next) => {
-    const siblings = next.products.map((entry, at) => ({ entry, at })).filter(({ entry }) => entry.category === next.products[index].category);
-    const place = siblings.findIndex(({ at }) => at === index);
-    const other = siblings[place + direction];
-    if (other) [next.products[index], next.products[other.at]] = [next.products[other.at], next.products[index]];
-  });
-
-  return (
-    <>
-      <div className="at-head">
-        <div><h2>Productos</h2><p className="muted">El orden de la lista es el orden en la cuadrícula de la categoría. «Grande» hace que la pieza ocupe 2×2.</p></div>
-        <button className="at-btn at-btn-solid" onClick={add}>+ Pieza</button>
-      </div>
-      <div className="at-products">
-        <div className="at-list">
-          <div className="at-row">
-            <Pick label="Categoría" value={category} onChange={(value) => { setCategory(value); setQuery(""); }} options={draft.categories.map((entry): [string, string] => [entry.slug, entry.name])} />
-            <Text label="Buscar" value={query} onChange={setQuery} placeholder="Nombre de la pieza" />
-          </div>
-          {visible.length === 0 && <p className="muted">No hay piezas aquí todavía.</p>}
-          <ul>
-            {visible.map((entry) => (
-              <li key={entry.id}>
-                <button className={`at-item ${entry.id === selected ? "is-active" : ""}`} onClick={() => setSelected(entry.id)}>
-                  <span className="at-item-art">{entry.colors[0]?.images?.[0] ? <img src={entry.colors[0].images[0]} alt="" /> : <Art kind={entry.art} color={entry.colors[0]} />}</span>
-                  <span className="at-item-name">{entry.name}{entry.big && <em>2×2</em>}</span>
-                  <span className="muted">{formatPrice(entry.price)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        {product ? (
-          <section className="at-card at-product" key={index}>
-            <div className="at-tools">
-              <button type="button" onClick={() => shift(-1)} aria-label="Subir en la cuadrícula">↑</button>
-              <button type="button" onClick={() => shift(1)} aria-label="Bajar en la cuadrícula">↓</button>
-              <button type="button" onClick={duplicate}>Duplicar</button>
-              <button type="button" className="is-danger" onClick={() => { if (window.confirm(`¿Eliminar «${product.name}»?`)) { update((next) => { next.products.splice(index, 1); }); setSelected(null); } }}>Eliminar</button>
-            </div>
-            <div className="at-row">
-              <Text label="Nombre" value={product.name} onChange={(value) => set((entry) => { entry.name = value; })} />
-              <Field label="Precio ($ del juego)"><input type="number" min={1} step={1} value={product.price} onChange={(event) => set((entry) => { entry.price = Math.round(Number(event.target.value)) || 0; })} /></Field>
-            </div>
-            <Field label="Identificador (URL)" hint={`La pieza se abre en /producto/${product.id}`}>
-              <input value={product.id} onChange={(event) => { const id = slugify(event.target.value); set((entry) => { entry.id = id; }); setSelected(id); }} />
-            </Field>
-            <div className="at-row">
-              <Pick label="Categoría" value={product.category} onChange={(value) => set((entry) => { entry.category = value; })} options={draft.categories.map((entry): [string, string] => [entry.slug, entry.name])} />
-              <Pick label="Colección" value={product.line} onChange={(value) => set((entry) => { entry.line = value; })} options={[["", "Sin colección"], ...draft.lines.map((entry): [string, string] => [entry.slug, entry.name])]} />
-              <Pick label="Para" value={product.gender} onChange={(value) => set((entry) => { entry.gender = value as Gender; })} options={GENDERS} />
-            </div>
-            <div className="at-row">
-              <Check label="Etiqueta «Nuevo»" checked={Boolean(product.isNew)} onChange={(checked) => set((entry) => { entry.isNew = checked; })} />
-              <Check label="Grande (2×2) en su categoría" checked={Boolean(product.big)} onChange={(checked) => set((entry) => { entry.big = checked; })} />
-            </div>
-            <Area label="Descripción" value={product.description} onChange={(value) => set((entry) => { entry.description = value; })} />
-            <Area label="Detalles" hint="Uno por línea." value={product.details.join("\n")} onChange={(value) => set((entry) => { entry.details = value.split("\n"); })} />
-            <Text label="Tallas" hint="Separadas por comas. Déjalo vacío si la pieza no tiene tallas." value={(product.sizes ?? []).join(", ")} onChange={(value) => set((entry) => { entry.sizes = value.split(",").map((size) => size.trimStart()); if (!value.trim()) delete entry.sizes; })} />
-
-            <h3>Colores e imágenes</h3>
-            <p className="muted">Cada color puede tener sus fotos: la primera se ve en las cuadrículas y todas en la ficha. Sin fotos se dibuja la ilustración.</p>
-            <Pick label="Ilustración (cuando no hay fotos)" value={product.art} onChange={(value) => set((entry) => { entry.art = value as ArtKind; })} options={ART_KINDS.map((kind): [string, string] => [kind, ART_NAMES[kind]])} />
-            {product.colors.map((color, position) => {
-              const setColor = (change: (entry: ProductColor) => void) => set((entry) => change(entry.colors[position]));
-              return (
-                <div key={position} className="at-sub at-color">
-                  <span className="at-item-art">{color.images?.[0] ? <img src={color.images[0]} alt="" /> : <Art kind={product.art} color={color} />}</span>
-                  <div>
-                    <div className="at-row">
-                      <Text label="Nombre del color" value={color.name} onChange={(value) => setColor((entry) => { entry.name = value; })} />
-                      <Field label="Color"><input type="color" value={color.hex} onChange={(event) => setColor((entry) => { entry.hex = event.target.value; })} /></Field>
-                      <Check label="Con monograma" checked={Boolean(color.monogram)} onChange={(checked) => setColor((entry) => { entry.monogram = checked; })} />
-                    </div>
-                    <Images label="Fotos de este color" multiple value={color.images ?? []} onChange={(urls) => setColor((entry) => { entry.images = urls; })} />
-                    <div className="at-tools">
-                      <button type="button" onClick={() => set((entry) => move(entry.colors, position, -1))} aria-label="Subir color">↑</button>
-                      <button type="button" onClick={() => set((entry) => move(entry.colors, position, 1))} aria-label="Bajar color">↓</button>
-                      {product.colors.length > 1 && <button type="button" className="is-danger" onClick={() => set((entry) => { entry.colors.splice(position, 1); })}>Quitar color</button>}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-            <button type="button" className="at-btn" onClick={() => set((entry) => { entry.colors.push({ name: `Color ${entry.colors.length + 1}`, hex: "#c9ab72" }); })}>+ Color</button>
-          </section>
-        ) : <p className="at-card muted at-empty">Elige una pieza de la lista para editarla, o crea una nueva.</p>}
-      </div>
-    </>
-  );
-}
-
+// ── Puerta: sesión, permisos y carga de lo publicado ──
 export default function Atelier() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [admin, setAdmin] = useState<boolean | undefined>(undefined);
+  const [base, setBase] = useState<Content | null>(null);
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     document.title = "Atelier — Sessanta Nove";
@@ -494,18 +102,643 @@ export default function Atelier() {
     void supabase.rpc("sn_is_admin").then(({ data, error }) => setAdmin(!error && data === true));
   }, [userId]);
 
-  if (session === undefined || (session && admin === undefined)) return <main className="page page-center"><span className="spinner" /></main>;
+  // Siempre se parte de lo publicado en Supabase (nunca de una copia local antigua), para no pisar cambios.
+  const load = useCallback(async () => {
+    setLoadError("");
+    const { data, error } = await supabase.from("sn_content").select("data").eq("id", CONTENT_ROW).maybeSingle();
+    if (error) { setLoadError(error.message); return; }
+    const remote = data?.data ? normalizeContent(data.data) : null;
+    setBase(remote ?? clone(getPublished()));
+  }, []);
+  useEffect(() => { if (admin) void load(); }, [admin, load]);
+
+  if (session === undefined || (session && admin === undefined)) return <Loading />;
   if (!session) return <Login />;
   if (!admin) {
     return (
-      <main className="at-login">
-        <div>
-          <h1>Sin acceso</h1>
-          <p className="muted">La cuenta {session.user.email} no está autorizada para editar la tienda.</p>
-          <button className="btn btn-outline btn-block" onClick={() => void supabase.auth.signOut()}>Cerrar sesión</button>
-        </div>
-      </main>
+      <main className="at-login"><div>
+        <h1>Sin acceso</h1>
+        <p className="muted">La cuenta {session.user.email} no está autorizada para editar la tienda.</p>
+        <button className="btn btn-outline btn-block" onClick={() => void supabase.auth.signOut()}>Cerrar sesión</button>
+      </div></main>
     );
   }
-  return <Editor session={session} />;
+  if (loadError) {
+    return (
+      <main className="at-login"><div>
+        <h1>No se pudo cargar la tienda</h1>
+        <p className="muted">{loadError}</p>
+        <button className="btn btn-solid btn-block" onClick={() => void load()}>Reintentar</button>
+      </div></main>
+    );
+  }
+  if (!base) return <Loading />;
+  return <Studio session={session} base={base} />;
+}
+
+const Loading = () => <main className="page page-center"><span className="spinner" /></main>;
+
+function Login() {
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setBusy(true); setMessage("");
+    const { error } = await supabase.auth.signInWithPassword({ email: String(form.get("email")), password: String(form.get("password")) });
+    setBusy(false);
+    if (error) setMessage(error.message === "Invalid login credentials" ? "Correo o contraseña incorrectos." : error.message === "Email not confirmed" ? "Confirma tu correo con el enlace que te enviamos." : error.message);
+  };
+  return (
+    <main className="at-login">
+      <form onSubmit={submit}>
+        <span className="sn-mark" aria-hidden="true" />
+        <h1>Atelier</h1>
+        <p className="muted">Editor de Sessanta Nove</p>
+        <Field label="Correo"><input name="email" type="email" required autoComplete="email" /></Field>
+        <Field label="Contraseña"><input name="password" type="password" required autoComplete="current-password" /></Field>
+        {message && <p className="notice" role="alert">{message}</p>}
+        <button className="btn btn-solid btn-block" disabled={busy}>{busy ? "Entrando…" : "Entrar"}</button>
+        <Link href="/" className="link">Volver a la tienda</Link>
+      </form>
+    </main>
+  );
+}
+
+// ── Estudio ──
+type Notice = { kind: "ok" | "error" | "busy"; text: string; issues?: Issue[] } | null;
+
+function Studio({ session, base }: { session: Session; base: Content }) {
+  const [published, setPublishedState] = useState(base);
+  const restored = useMemo(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null");
+      const draft = saved?.draft ? normalizeContent(saved.draft) : null;
+      return draft && JSON.stringify(draft) !== JSON.stringify(base) ? { draft, savedAt: Number(saved.savedAt) || 0 } : null;
+    } catch { return null; }
+  }, [base]);
+  const { draft, commit, undo, redo, reset, canUndo, canRedo } = useHistory(restored?.draft ?? base);
+  const [showRestored, setShowRestored] = useState(Boolean(restored));
+  const [selection, setSelection] = useState<Selection | null>(null);
+  // Cambia al pasar a otro elemento (no al renombrarlo): así el formulario se reinicia y el cursor va al nombre.
+  const [formNonce, setFormNonce] = useState(0);
+  const [device, setDevice] = useState<Device>("desktop");
+  const [editing, setEditing] = useState(true);
+  const [mobileView, setMobileView] = useState<"panel" | "preview">("panel");
+  const [path, setPath] = useState("/");
+  const [notice, setNotice] = useState<Notice>(null);
+  const [menu, setMenu] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const ready = useRef(false);
+  const latest = useRef({ draft, selection, path });
+  latest.current = { draft, selection, path };
+
+  const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(published), [draft, published]);
+  const publishedIds = useMemo(() => new Set(published.products.map((product) => product.id)), [published]);
+  const current = selection && exists(draft, selection) ? selection : null;
+
+  const toStore = useCallback((message: ToStore) => frame.current?.contentWindow?.postMessage(message, window.location.origin), []);
+
+  /** Selecciona algo. Desde el panel lleva la vista previa a la página donde se ve; desde la vista previa no la mueve. */
+  const select = useCallback((next: Selection | null, from: "panel" | "preview" = "panel") => {
+    if (targetOf(next) !== targetOf(latest.current.selection)) setFormNonce((value) => value + 1);
+    latest.current.selection = next;
+    setSelection(next);
+    setMobileView("panel");
+    if (!next) return;
+    if (from === "panel") {
+      const { draft: content, path: now } = latest.current;
+      const page = pageOf(content, next);
+      const onProductPage = next.kind === "product" && now === `/producto/${next.id}`;
+      if (!onProductPage && now !== page) toStore({ type: "sn-goto", path: page });
+    }
+  }, [toStore]);
+
+  // Borrador → vista previa (con un pequeño margen para no repintar en cada tecla).
+  useEffect(() => {
+    if (!ready.current) return;
+    const timer = window.setTimeout(() => toStore({ type: "sn-draft", content: draft }), 60);
+    return () => window.clearTimeout(timer);
+  }, [draft, toStore]);
+  useEffect(() => { toStore({ type: "sn-select", target: targetOf(current), reveal: true }); }, [toStore, current && targetOf(current)]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { toStore({ type: "sn-mode", editing }); }, [editing, toStore]);
+
+  // Guarda el borrador en este navegador para no perderlo si se cierra la pestaña.
+  useEffect(() => {
+    try {
+      if (dirty) localStorage.setItem(DRAFT_KEY, JSON.stringify({ draft, savedAt: Date.now() }));
+      else localStorage.removeItem(DRAFT_KEY);
+    } catch { /* sin almacenamiento */ }
+  }, [draft, dirty]);
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => { if (dirty) event.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const fail = useCallback((text: string) => setNotice({ kind: "error", text }), []);
+  useEffect(() => {
+    if (notice?.kind !== "ok") return;
+    const timer = window.setTimeout(() => setNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const createProduct = useCallback((category: string) => {
+    let id = "";
+    commit((next) => { id = addProduct(next, category); });
+    // `commit` es síncrono dentro del setState: el id ya está calculado cuando se ejecuta el siguiente render.
+    window.setTimeout(() => select({ kind: "product", id }, "preview"), 0);
+  }, [commit, select]);
+
+  // Mensajes de la vista previa.
+  useEffect(() => {
+    const onMessage = async (event: MessageEvent<ToAtelier>) => {
+      if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return;
+      const message = event.data;
+      switch (message?.type) {
+        case "sn-ready":
+          ready.current = true;
+          toStore({ type: "sn-draft", content: latest.current.draft });
+          toStore({ type: "sn-mode", editing });
+          toStore({ type: "sn-select", target: targetOf(latest.current.selection) });
+          break;
+        case "sn-location": {
+          setPath(message.path);
+          const match = message.path.match(/^\/producto\/([^/?#]+)/);
+          if (match && latest.current.draft.products.some((product) => product.id === match[1])) select({ kind: "product", id: match[1] }, "preview");
+          break;
+        }
+        case "sn-select": { const next = parseTarget(message.target); if (next) select(next, "preview"); break; }
+        case "sn-add": {
+          if (message.target === "category") { let slug = ""; commit((next) => { slug = addCategory(next); }); window.setTimeout(() => select({ kind: "category", slug }, "preview"), 0); }
+          else if (message.target === "line") { let slug = ""; commit((next) => { slug = addLine(next); }); window.setTimeout(() => select({ kind: "line", slug }, "preview"), 0); }
+          else if (message.target.startsWith("product:")) createProduct(message.target.slice(8));
+          break;
+        }
+        case "sn-move": commit((next) => moveProductBefore(next, message.id, message.before)); break;
+        case "sn-history": if (message.action === "undo") undo(); else redo(); break;
+        case "sn-files": {
+          const target = parseTarget(message.target);
+          if (!target) break;
+          select(target, "preview");
+          setNotice({ kind: "busy", text: `Subiendo ${message.files.length > 1 ? `${message.files.length} fotos` : "la foto"}…` });
+          try {
+            const urls = await uploadAll(message.files.slice(0, 8));
+            commit((next) => attachImages(next, target, urls));
+            setNotice({ kind: "ok", text: "Foto añadida." });
+          } catch (problem) {
+            fail(problem instanceof Error ? problem.message : "No se pudo subir la foto.");
+          }
+          break;
+        }
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [commit, createProduct, editing, fail, select, toStore, undo, redo]);
+
+  // Atajos: deshacer y rehacer.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey)) return;
+      const key = event.key.toLowerCase();
+      if (key === "z" && !event.shiftKey) { event.preventDefault(); undo(); }
+      else if ((key === "z" && event.shiftKey) || key === "y") { event.preventDefault(); redo(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [undo, redo]);
+
+  const publish = async () => {
+    const issues = findIssues(draft);
+    if (issues.length) { setNotice({ kind: "error", text: "Antes de publicar, corrige esto:", issues }); return; }
+    const clean = normalizeContent(draft);
+    if (!clean) { fail("El borrador no es válido."); return; }
+    setNotice({ kind: "busy", text: "Publicando…" });
+    const { error } = await supabase.from("sn_content").upsert({ id: CONTENT_ROW, data: clean, updated_at: new Date().toISOString(), updated_by: session.user.id });
+    if (error) { fail(error.code === "42501" ? "Tu cuenta no tiene permiso para publicar." : `No se pudo publicar: ${error.message}`); return; }
+    // Se vuelve a leer para confirmar que la tienda ya sirve exactamente lo publicado.
+    const check = await supabase.from("sn_content").select("data").eq("id", CONTENT_ROW).maybeSingle();
+    const saved = check.data?.data ? normalizeContent(check.data.data) : null;
+    if (!saved || JSON.stringify(saved) !== JSON.stringify(clean)) { fail("Se envió, pero no se pudo comprobar lo publicado. Recarga el Atelier para verificarlo."); return; }
+    setPublished(clean);
+    setPublishedState(clean);
+    reset(clean);
+    setShowRestored(false);
+    setNotice({ kind: "ok", text: "Publicado. Los cambios ya están en la tienda." });
+  };
+
+  const discard = () => {
+    if (!window.confirm("¿Descartar todos los cambios sin publicar?")) return;
+    reset(clone(published));
+    setShowRestored(false);
+    setNotice(null);
+  };
+
+  const changePassword = async () => {
+    setMenu(false);
+    const password = window.prompt("Nueva contraseña (mínimo 8 caracteres):");
+    if (password === null) return;
+    if (password.length < 8) { fail("La contraseña debe tener al menos 8 caracteres."); return; }
+    const { error } = await supabase.auth.updateUser({ password });
+    setNotice(error ? { kind: "error", text: `No se pudo cambiar la contraseña: ${error.message}` } : { kind: "ok", text: "Contraseña cambiada." });
+  };
+
+  const panelProps = { draft, commit, select, fail, publishedIds, toStore, path };
+
+  return (
+    <div className={`st is-view-${mobileView}`}>
+      <header className="st-bar">
+        <div className="st-brand">
+          <span className="sn-mark" aria-hidden="true" /><strong>Atelier</strong>
+          <span className={`st-pill ${dirty ? "is-dirty" : ""}`}>{dirty ? "Cambios sin publicar" : "Todo publicado"}</span>
+        </div>
+        <div className="st-bar-group">
+          <button className="st-icon" onClick={undo} disabled={!canUndo} title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶</button>
+          <button className="st-icon" onClick={redo} disabled={!canRedo} title="Rehacer (Ctrl+Shift+Z)" aria-label="Rehacer">↷</button>
+        </div>
+        <div className="st-bar-group st-bar-end">
+          <button className="st-btn" onClick={discard} disabled={!dirty}>Descartar</button>
+          <button className="st-btn is-solid" onClick={() => void publish()} disabled={!dirty || notice?.kind === "busy"}>Publicar</button>
+          <div className="st-menu">
+            <button className="st-icon" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Cuenta">⋯</button>
+            {menu && (
+              <div className="st-menu-list" onMouseLeave={() => setMenu(false)}>
+                <span className="muted">{session.user.email}</span>
+                <a href="/" target="_blank" rel="noreferrer">Abrir la tienda publicada</a>
+                <button onClick={() => void changePassword()}>Cambiar contraseña</button>
+                <button onClick={() => void supabase.auth.signOut()}>Cerrar sesión</button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {showRestored && restored && (
+        <div className="st-banner">
+          Hemos recuperado tu borrador sin publicar{restored.savedAt ? ` del ${new Date(restored.savedAt).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}` : ""}.
+          <button onClick={() => setShowRestored(false)}>Seguir con él</button>
+          <button onClick={() => { reset(clone(published)); setShowRestored(false); }}>Empezar desde lo publicado</button>
+        </div>
+      )}
+      {notice && (
+        <div className={`st-notice is-${notice.kind}`} role="status">
+          {notice.kind === "busy" && <span className="spinner" />}
+          <span>{notice.text}</span>
+          {notice.issues && <ul>{notice.issues.slice(0, 6).map((issue, at) => <li key={at}><button onClick={() => select(issue.selection)}>{issue.text}</button></li>)}</ul>}
+          {notice.kind !== "busy" && <button className="st-notice-close" onClick={() => setNotice(null)} aria-label="Cerrar aviso">×</button>}
+        </div>
+      )}
+
+      <nav className="st-switcher" aria-label="Vista">
+        <button className={mobileView === "panel" ? "is-on" : ""} onClick={() => setMobileView("panel")}>Editar</button>
+        <button className={mobileView === "preview" ? "is-on" : ""} onClick={() => setMobileView("preview")}>Vista previa</button>
+      </nav>
+
+      <div className="st-body">
+        <aside className="st-panel">
+          {current && <button className="st-back" onClick={() => setSelection(null)}>← Todo</button>}
+          {!current && <Overview {...panelProps} />}
+          {current?.kind === "hero" && <HeroForm {...panelProps} />}
+          {current?.kind === "category" && <CategoryForm {...panelProps} slug={current.slug} createProduct={createProduct} />}
+          {current?.kind === "line" && <LineForm {...panelProps} slug={current.slug} />}
+          {current?.kind === "product" && <ProductForm {...panelProps} key={formNonce} id={current.id} onRenamed={(id) => { latest.current.selection = { kind: "product", id }; setSelection({ kind: "product", id }); }} />}
+          {current?.kind === "editorial" && <EditorialForm {...panelProps} slug={current.slug} index={current.index} />}
+        </aside>
+
+        <section className="st-preview" aria-label="Vista previa">
+          <div className="st-preview-bar">
+            <div className="st-segment" role="radiogroup" aria-label="Modo">
+              <button role="radio" aria-checked={editing} className={editing ? "is-on" : ""} onClick={() => setEditing(true)}>Editar</button>
+              <button role="radio" aria-checked={!editing} className={!editing ? "is-on" : ""} onClick={() => setEditing(false)}>Navegar</button>
+            </div>
+            <span className="st-path">{path}</span>
+            <div className="st-segment" role="radiogroup" aria-label="Dispositivo">
+              <button role="radio" aria-checked={device === "desktop"} className={device === "desktop" ? "is-on" : ""} onClick={() => setDevice("desktop")}>Ordenador</button>
+              <button role="radio" aria-checked={device === "mobile"} className={device === "mobile" ? "is-on" : ""} onClick={() => setDevice("mobile")}>Móvil</button>
+            </div>
+          </div>
+          <p className="st-hint">{editing ? "Haz clic en cualquier elemento para editarlo · Arrastra las piezas para ordenarlas · Suelta fotos encima para añadirlas" : "Modo navegar: los clics funcionan como en la tienda"}</p>
+          <PreviewFrame device={device} frame={frame} />
+        </section>
+      </div>
+    </div>
+  );
+}
+
+interface PanelProps {
+  draft: Content;
+  commit: Commit;
+  select: (next: Selection | null, from?: "panel" | "preview") => void;
+  fail: (text: string) => void;
+  publishedIds: Set<string>;
+  toStore: (message: ToStore) => void;
+  path: string;
+}
+
+const Thumb = ({ product }: { product: Product }) => (
+  <span className="st-mini">{product.colors[0]?.images?.[0] ? <img src={product.colors[0].images[0]} alt="" /> : <Art kind={product.art} color={product.colors[0]} />}</span>
+);
+
+const Row = ({ onClick, children, aside }: { onClick: () => void; children: ReactNode; aside?: ReactNode }) => (
+  <button type="button" className="st-row" onClick={onClick}><span className="st-row-main">{children}</span>{aside}<span className="st-chevron" aria-hidden="true">›</span></button>
+);
+
+function Overview({ draft, commit, select }: PanelProps) {
+  const [query, setQuery] = useState("");
+  const term = query.trim().toLowerCase();
+  const results = term ? draft.products.filter((product) => product.name.toLowerCase().includes(term)).slice(0, 12) : [];
+  return (
+    <div className="st-stack">
+      <div className="st-intro">
+        <h2>¿Qué quieres cambiar?</h2>
+        <p className="muted">Elige aquí o haz clic directamente sobre la tienda de la derecha.</p>
+      </div>
+      <Field label="Buscar una pieza"><input type="search" value={query} placeholder="Nombre de la pieza…" onChange={(event) => setQuery(event.target.value)} /></Field>
+      {term && (
+        <div className="st-list">
+          {results.length ? results.map((product) => (
+            <Row key={product.id} onClick={() => select({ kind: "product", id: product.id })} aside={<span className="muted">{formatPrice(product.price)}</span>}><Thumb product={product} />{product.name}</Row>
+          )) : <p className="muted">Ninguna pieza se llama así.</p>}
+        </div>
+      )}
+
+      <Section title="Portada"><div className="st-list"><Row onClick={() => select({ kind: "hero" })}>Imagen y texto de bienvenida</Row></div></Section>
+
+      <Section title="Categorías y piezas" action={<button className="st-link" onClick={() => { let slug = ""; commit((next) => { slug = addCategory(next); }); window.setTimeout(() => select({ kind: "category", slug }), 0); }}>+ Nueva</button>}>
+        <div className="st-list">
+          {draft.categories.map((category) => (
+            <Row key={category.slug} onClick={() => select({ kind: "category", slug: category.slug })} aside={<span className="muted">{draft.products.filter((product) => product.category === category.slug).length} piezas</span>}>{category.name}</Row>
+          ))}
+        </div>
+      </Section>
+
+      <Section title="Colecciones" action={<button className="st-link" onClick={() => { let slug = ""; commit((next) => { slug = addLine(next); }); window.setTimeout(() => select({ kind: "line", slug }), 0); }}>+ Nueva</button>}>
+        <div className="st-list">
+          {draft.lines.map((line) => <Row key={line.slug} onClick={() => select({ kind: "line", slug: line.slug })} aside={<span className="muted">{draft.products.filter((product) => product.line === line.slug).length} piezas</span>}>{line.name}</Row>)}
+        </div>
+      </Section>
+    </div>
+  );
+}
+
+function HeroForm({ draft, commit, fail }: PanelProps) {
+  const hero = draft.hero;
+  return (
+    <div className="st-stack">
+      <h2>Portada</h2>
+      <ImageDrop label="Foto a pantalla completa" images={hero.image ? [hero.image] : []} onError={fail} hint="Horizontal, de al menos 1920 px. Sin foto se muestra el monograma."
+        onChange={(urls) => commit((next) => { next.hero.image = urls[0] ?? ""; })} />
+      <Text label="Etiqueta pequeña" value={hero.eyebrow} onChange={(value) => commit((next) => { next.hero.eyebrow = value; }, "hero-eyebrow")} />
+      <Text label="Título" value={hero.title} onChange={(value) => commit((next) => { next.hero.title = value; }, "hero-title")} />
+      <Text label="Texto del enlace" value={hero.cta} onChange={(value) => commit((next) => { next.hero.cta = value; }, "hero-cta")} />
+      <Field label="El enlace lleva a">
+        <select value={hero.href} onChange={(event) => commit((next) => { next.hero.href = event.target.value; })}>
+          <option value="/coleccion">Toda la colección</option>
+          <option value="/mujer">Mujer</option>
+          <option value="/hombre">Hombre</option>
+          {draft.lines.map((line) => <option key={line.slug} value={`/linea/${line.slug}`}>Colección {line.name}</option>)}
+          {draft.categories.map((category) => <option key={category.slug} value={`/coleccion/${category.slug}`}>{category.name}</option>)}
+        </select>
+      </Field>
+    </div>
+  );
+}
+
+function CategoryForm({ draft, commit, select, fail, slug, createProduct }: PanelProps & { slug: string; createProduct: (category: string) => void }) {
+  const index = draft.categories.findIndex((category) => category.slug === slug);
+  const category = draft.categories[index];
+  const pieces = draft.products.filter((product) => product.category === slug);
+  const set = (change: (entry: typeof category) => void, key?: string) => commit((next) => change(next.categories[index]), key);
+  const remove = () => {
+    if (pieces.length) { fail(`«${category.name}» tiene ${pieces.length} piezas. Muévelas a otra categoría o elimínalas antes.`); return; }
+    if (window.confirm(`¿Eliminar la categoría «${category.name}»?`)) { commit((next) => { next.categories.splice(index, 1); }); select(null); }
+  };
+  return (
+    <div className="st-stack">
+      <span className="st-kicker">Categoría</span>
+      <Text big label="Nombre" value={category.name} onChange={(value) => set((entry) => { entry.name = value; }, `cat-name-${slug}`)} />
+
+      <Section title={`Piezas (${pieces.length})`} action={<button className="st-btn is-solid is-small" onClick={() => createProduct(slug)}>+ Nueva pieza</button>}>
+        <p className="muted small">El orden es el de la cuadrícula. También puedes arrastrar las piezas en la vista previa.</p>
+        <div className="st-list">
+          {pieces.map((product, position) => (
+            <div key={product.id} className="st-row-wrap">
+              <Row onClick={() => select({ kind: "product", id: product.id })} aside={<>{product.big && <em className="st-tag">2×2</em>}<span className="muted">{formatPrice(product.price)}</span></>}><Thumb product={product} />{product.name}</Row>
+              <div className="st-order">
+                <button disabled={position === 0} onClick={() => commit((next) => shiftProduct(next, product.id, -1))} aria-label={`Subir ${product.name}`}>↑</button>
+                <button disabled={position === pieces.length - 1} onClick={() => commit((next) => shiftProduct(next, product.id, 1))} aria-label={`Bajar ${product.name}`}>↓</button>
+              </div>
+            </div>
+          ))}
+          {!pieces.length && <p className="muted">Todavía no hay piezas. Pulsa «+ Nueva pieza».</p>}
+        </div>
+      </Section>
+
+      <Section title="Bloques editoriales" action={<button className="st-link" onClick={() => { set((entry) => { entry.editorials = [...(entry.editorials ?? []), { title: "Nuevo bloque", background: "linear-gradient(160deg, #e9dfcd, #f6f1e7)", position: 0 }]; }); window.setTimeout(() => select({ kind: "editorial", slug, index: (category.editorials ?? []).length }, "preview"), 0); }}>+ Añadir</button>}>
+        <p className="muted small">Recuadros grandes (2×2) con foto o color, intercalados entre las piezas.</p>
+        <div className="st-list">
+          {(category.editorials ?? []).map((block, at) => <Row key={at} onClick={() => select({ kind: "editorial", slug, index: at }, "preview")} aside={<span className="muted">tras la pieza {block.position}</span>}>{block.title}</Row>)}
+        </div>
+      </Section>
+
+      <ImageDrop label="Foto en la portada" images={category.image ? [category.image] : []} onError={fail} hint="Vertical (4:5). Sin foto se usa la primera pieza de la categoría."
+        onChange={(urls) => set((entry) => { entry.image = urls[0]; })} />
+
+      <details className="st-more">
+        <summary>Más opciones</summary>
+        <Field label="Dirección (URL)" hint={`La categoría se abre en /coleccion/${slug}`}>
+          <input key={slug} defaultValue={slug} onBlur={(event) => { const value = event.target.value; let fresh = slug; commit((next) => { fresh = renameCategory(next, slug, value); }); if (fresh !== slug) window.setTimeout(() => select({ kind: "category", slug: fresh }), 0); }} />
+        </Field>
+        <div className="st-inline">
+          <span className="st-label">Posición en la portada</span>
+          <button className="st-btn is-small" disabled={index === 0} onClick={() => commit((next) => move(next.categories, index, -1))}>← Antes</button>
+          <button className="st-btn is-small" disabled={index === draft.categories.length - 1} onClick={() => commit((next) => move(next.categories, index, 1))}>Después →</button>
+        </div>
+        <button className="st-danger" onClick={remove}>Eliminar categoría</button>
+      </details>
+    </div>
+  );
+}
+
+function EditorialForm({ draft, commit, select, fail, slug, index }: PanelProps & { slug: string; index: number }) {
+  const categoryIndex = draft.categories.findIndex((category) => category.slug === slug);
+  const category = draft.categories[categoryIndex];
+  const block = category.editorials![index];
+  const count = draft.products.filter((product) => product.category === slug).length;
+  const set = (change: (entry: typeof block) => void, key?: string) => commit((next) => change(next.categories[categoryIndex].editorials![index]), key);
+  return (
+    <div className="st-stack">
+      <span className="st-kicker">Bloque editorial · {category.name}</span>
+      <Text big label="Título" value={block.title} onChange={(value) => set((entry) => { entry.title = value; }, `ed-title-${slug}-${index}`)} />
+      <Text label="Texto" value={block.text ?? ""} onChange={(value) => set((entry) => { entry.text = value; }, `ed-text-${slug}-${index}`)} />
+      <div className="st-inline">
+        <span className="st-label">Posición: tras la pieza n.º {block.position}</span>
+        <button className="st-btn is-small" disabled={block.position <= 0} onClick={() => set((entry) => { entry.position = Math.max(0, entry.position - 1); })}>← Antes</button>
+        <button className="st-btn is-small" disabled={block.position >= count} onClick={() => set((entry) => { entry.position = Math.min(count, entry.position + 1); })}>Después →</button>
+      </div>
+      <ImageDrop label="Foto" images={block.image ? [block.image] : []} onError={fail} hint="Cuadrada. Sin foto se muestra el monograma sobre el color de fondo."
+        onChange={(urls) => set((entry) => { entry.image = urls[0]; })} />
+      <div className="st-inline">
+        <Field label="Color de fondo"><input type="color" value={firstHex(block.background, "#ece5d8")} onChange={(event) => set((entry) => { entry.background = `linear-gradient(160deg, ${event.target.value}, ${shade(event.target.value, 0.12)})`; }, `ed-bg-${slug}-${index}`)} /></Field>
+        <Toggle label="Texto en blanco" checked={Boolean(block.dark)} onChange={(checked) => set((entry) => { entry.dark = checked || undefined; })} />
+      </div>
+      <button className="st-danger" onClick={() => { commit((next) => { next.categories[categoryIndex].editorials!.splice(index, 1); }); select({ kind: "category", slug }); }}>Quitar bloque</button>
+    </div>
+  );
+}
+
+function LineForm({ draft, commit, select, fail, slug, toStore }: PanelProps & { slug: string }) {
+  const index = draft.lines.findIndex((line) => line.slug === slug);
+  const line = draft.lines[index];
+  const count = draft.products.filter((product) => product.line === slug).length;
+  const set = (change: (entry: typeof line) => void, key?: string) => commit((next) => change(next.lines[index]), key);
+  return (
+    <div className="st-stack">
+      <span className="st-kicker">Colección</span>
+      <Text big label="Nombre" value={line.name} onChange={(value) => set((entry) => { entry.name = value; }, `line-name-${slug}`)} />
+      <Text label="Etiqueta pequeña" value={line.eyebrow} onChange={(value) => set((entry) => { entry.eyebrow = value; }, `line-eyebrow-${slug}`)} />
+      <Text label="Título del bloque en la portada" value={line.title} onChange={(value) => set((entry) => { entry.title = value; }, `line-title-${slug}`)} />
+      <ImageDrop label="Foto del bloque" images={line.image ? [line.image] : []} onError={fail} hint="Horizontal, de al menos 1920 px. Sin foto se muestra el monograma sobre el color de fondo."
+        onChange={(urls) => set((entry) => { entry.image = urls[0]; })} />
+      <Field label="Color de fondo (sin foto)"><input type="color" value={firstHex(line.background, "#4a3324")} onChange={(event) => set((entry) => { entry.background = `radial-gradient(120% 90% at 60% 20%, ${event.target.value} 0%, ${shade(event.target.value, -0.5)} 60%, ${shade(event.target.value, -0.72)} 100%)`; }, `line-bg-${slug}`)} /></Field>
+      <p className="muted small">{count} piezas pertenecen a esta colección; en la portada se muestran las 4 primeras. Asigna piezas a la colección desde cada pieza.</p>
+      <button className="st-btn" onClick={() => toStore({ type: "sn-goto", path: `/linea/${slug}` })}>Ver la página de la colección</button>
+      <details className="st-more">
+        <summary>Más opciones</summary>
+        <Field label="Dirección (URL)" hint={`La colección se abre en /linea/${slug}`}>
+          <input key={slug} defaultValue={slug} onBlur={(event) => { const value = event.target.value; let fresh = slug; commit((next) => { fresh = renameLine(next, slug, value); }); if (fresh !== slug) window.setTimeout(() => select({ kind: "line", slug: fresh }), 0); }} />
+        </Field>
+        <div className="st-inline">
+          <span className="st-label">Posición en la portada</span>
+          <button className="st-btn is-small" disabled={index === 0} onClick={() => commit((next) => move(next.lines, index, -1))}>↑ Antes</button>
+          <button className="st-btn is-small" disabled={index === draft.lines.length - 1} onClick={() => commit((next) => move(next.lines, index, 1))}>↓ Después</button>
+        </div>
+        <button className="st-danger" onClick={() => { if (window.confirm(`¿Eliminar la colección «${line.name}»? Sus piezas se conservan.`)) { commit((next) => { next.products.forEach((product) => { if (product.line === slug) product.line = ""; }); next.lines.splice(index, 1); }); select(null); } }}>Eliminar colección</button>
+      </details>
+    </div>
+  );
+}
+
+function ProductForm({ draft, commit, fail, publishedIds, toStore, path, id, onRenamed, select }: PanelProps & { id: string; onRenamed: (id: string) => void }) {
+  const index = draft.products.findIndex((product) => product.id === id);
+  const product = draft.products[index];
+  const [active, setActive] = useState(0);
+  const [sizeInput, setSizeInput] = useState("");
+  const colorIndex = Math.min(active, product.colors.length - 1);
+  const color = product.colors[colorIndex];
+  const isNewPiece = !publishedIds.has(id);
+  const set = (change: (entry: Product) => void, key?: string) => commit((next) => { const entry = next.products.find((item) => item.id === id); if (entry) change(entry); }, key);
+  const setColor = (change: (entry: Product["colors"][number]) => void, key?: string) => set((entry) => change(entry.colors[colorIndex]), key);
+
+  const rename = (name: string) => {
+    let fresh = id;
+    commit((next) => { fresh = renameProduct(next, id, name, publishedIds); }, `name-${index}`);
+    if (fresh !== id) {
+      if (path === `/producto/${id}`) toStore({ type: "sn-goto", path: `/producto/${fresh}` });
+      onRenamed(fresh);
+    }
+  };
+  const addSizes = (values: string[]) => set((entry) => { entry.sizes = [...new Set([...(entry.sizes ?? []), ...values.map((value) => value.trim()).filter(Boolean)])]; });
+  const usedNames = new Set(product.colors.map((entry) => entry.name));
+
+  return (
+    <div className="st-stack">
+      <div className="st-product-head">
+        <span className="st-kicker">Pieza · {draft.categories.find((category) => category.slug === product.category)?.name}</span>
+        <div className="st-inline">
+          {path === `/producto/${id}`
+            ? <button className="st-link" onClick={() => toStore({ type: "sn-goto", path: `/coleccion/${product.category}` })}>Ver en la cuadrícula</button>
+            : <button className="st-link" onClick={() => toStore({ type: "sn-goto", path: `/producto/${id}` })}>Ver su ficha</button>}
+        </div>
+      </div>
+      <Text big autoFocus={isNewPiece && product.name === "Nueva pieza"} label="Nombre" value={product.name} onChange={rename} />
+      <Price value={product.price} onChange={(value) => set((entry) => { entry.price = value; }, `price-${index}`)} />
+
+      <Section title="Fotos y colores">
+        <div className="st-colors" role="tablist" aria-label="Colores">
+          {product.colors.map((entry, at) => (
+            <button key={at} role="tab" aria-selected={at === colorIndex} className={`st-color ${at === colorIndex ? "is-on" : ""}`} onClick={() => setActive(at)} title={entry.name}>
+              <span className="st-mini">{entry.images?.[0] ? <img src={entry.images[0]} alt="" /> : <Art kind={product.art} color={entry} />}</span>
+              <span>{entry.name || "Sin nombre"}</span>
+            </button>
+          ))}
+        </div>
+        <ImageDrop multiple label={`Fotos en ${color.name || "este color"}`} images={color.images ?? []} onError={fail}
+          hint="La primera es la que se ve en la cuadrícula; en la ficha se ven todas. Sin fotos se dibuja la ilustración."
+          onChange={(urls) => setColor((entry) => { entry.images = urls.length ? urls : undefined; })} />
+        <div className="st-inline">
+          <Text label="Nombre del color" value={color.name} onChange={(value) => setColor((entry) => { entry.name = value; }, `color-name-${index}-${colorIndex}`)} />
+          <Field label="Tono"><input type="color" value={color.hex} onChange={(event) => setColor((entry) => { entry.hex = event.target.value; }, `color-hex-${index}-${colorIndex}`)} /></Field>
+        </div>
+        <Toggle label="Estampado Monogramma" hint="Dibuja el monograma sobre la ilustración (si no hay fotos)." checked={Boolean(color.monogram)} onChange={(checked) => setColor((entry) => { entry.monogram = checked || undefined; })} />
+        <div className="st-inline">
+          <button className="st-btn is-small" disabled={colorIndex === 0} onClick={() => { set((entry) => move(entry.colors, colorIndex, -1)); setActive(colorIndex - 1); }}>← Antes</button>
+          <button className="st-btn is-small" disabled={colorIndex === product.colors.length - 1} onClick={() => { set((entry) => move(entry.colors, colorIndex, 1)); setActive(colorIndex + 1); }}>Después →</button>
+          {product.colors.length > 1 && <button className="st-danger is-inline" onClick={() => { set((entry) => { entry.colors.splice(colorIndex, 1); }); setActive(Math.max(0, colorIndex - 1)); }}>Quitar este color</button>}
+        </div>
+        <div className="st-field">
+          <span className="st-label">Añadir otro color</span>
+          <div className="st-swatches">
+            {PALETTE.filter((entry) => !usedNames.has(entry.name)).map((entry) => (
+              <button key={entry.name} type="button" title={entry.name} aria-label={`Añadir ${entry.name}`} className={entry.monogram ? "is-mono" : ""} style={{ background: entry.hex }}
+                onClick={() => { set((item) => { item.colors.push({ ...entry }); }); setActive(product.colors.length); }} />
+            ))}
+            <button type="button" className="st-swatch-custom" onClick={() => { set((item) => { item.colors.push({ name: `Color ${item.colors.length + 1}`, hex: "#c9ab72" }); }); setActive(product.colors.length); }}>+ Otro</button>
+          </div>
+        </div>
+        <div className="st-field">
+          <span className="st-label">Ilustración (cuando no hay fotos)</span>
+          <div className="st-arts">
+            {ART_KINDS.map((kind) => (
+              <button key={kind} type="button" title={ART_NAMES[kind]} aria-label={ART_NAMES[kind]} aria-pressed={product.art === kind} className={product.art === kind ? "is-on" : ""} onClick={() => set((entry) => { entry.art = kind; })}>
+                <Art kind={kind} color={color} />
+              </button>
+            ))}
+          </div>
+        </div>
+      </Section>
+
+      <Section title="Dónde aparece">
+        <Chips label="Categoría" value={product.category} options={draft.categories.map((category): [string, string] => [category.slug, category.name])} onChange={(value) => set((entry) => { entry.category = value; })} />
+        <Chips label="Colección" value={product.line} options={[["", "Ninguna"], ...draft.lines.map((line): [string, string] => [line.slug, line.name])]} onChange={(value) => set((entry) => { entry.line = value; })} />
+        <Chips label="Para" value={product.gender} options={GENDERS} onChange={(value) => set((entry) => { entry.gender = value; })} />
+        <Toggle label="Pieza grande (2×2)" hint="Ocupa el espacio de cuatro en la cuadrícula de su categoría." checked={Boolean(product.big)} onChange={(checked) => set((entry) => { entry.big = checked || undefined; })} />
+        <Toggle label="Etiqueta «Nuevo»" checked={Boolean(product.isNew)} onChange={(checked) => set((entry) => { entry.isNew = checked || undefined; })} />
+      </Section>
+
+      <Section title="Descripción">
+        <Area label="Texto" rows={4} value={product.description} onChange={(value) => set((entry) => { entry.description = value; }, `desc-${index}`)} placeholder="Cuéntale al cliente qué hace especial esta pieza." />
+        <Area label="Detalles" hint="Uno por línea: material, medidas…" value={product.details.join("\n")} onChange={(value) => set((entry) => { entry.details = value.split("\n"); }, `details-${index}`)} />
+      </Section>
+
+      <Section title="Tallas">
+        <div className="st-sizes">
+          {(product.sizes ?? []).map((size) => <span key={size} className="st-size">{size}<button onClick={() => set((entry) => { entry.sizes = entry.sizes?.filter((value) => value !== size); if (!entry.sizes?.length) delete entry.sizes; })} aria-label={`Quitar talla ${size}`}>×</button></span>)}
+          {!product.sizes?.length && <span className="muted small">Sin tallas: talla única.</span>}
+        </div>
+        <form className="st-inline" onSubmit={(event) => { event.preventDefault(); addSizes(sizeInput.split(",")); setSizeInput(""); }}>
+          <input className="st-size-input" value={sizeInput} placeholder="Añadir talla (p. ej. M o 42)" onChange={(event) => setSizeInput(event.target.value)} />
+          <button className="st-btn is-small" disabled={!sizeInput.trim()}>Añadir</button>
+        </form>
+        <div className="st-presets">
+          {SIZE_PRESETS.map(([name, values]) => <button key={name} className="st-link" onClick={() => set((entry) => { entry.sizes = [...values]; })}>{name}</button>)}
+          {product.sizes?.length ? <button className="st-link" onClick={() => set((entry) => { delete entry.sizes; })}>Quitar todas</button> : null}
+        </div>
+      </Section>
+
+      <details className="st-more">
+        <summary>Más opciones</summary>
+        <Field label="Dirección (URL)" hint={isNewPiece ? "Se genera sola a partir del nombre hasta que publiques." : "Las piezas publicadas conservan su dirección para no romper enlaces."}>
+          <input value={`/producto/${id}`} readOnly />
+        </Field>
+        <div className="st-inline">
+          <button className="st-btn is-small" onClick={() => commit((next) => shiftProduct(next, id, -1))}>↑ Antes en la cuadrícula</button>
+          <button className="st-btn is-small" onClick={() => commit((next) => shiftProduct(next, id, 1))}>↓ Después</button>
+          <button className="st-btn is-small" onClick={() => { let copy: string | null = null; commit((next) => { copy = duplicateProduct(next, id); }); window.setTimeout(() => { if (copy) select({ kind: "product", id: copy }, "preview"); }, 0); }}>Duplicar</button>
+        </div>
+      </details>
+      <button className="st-danger" onClick={() => { if (window.confirm(`¿Eliminar «${product.name}»?`)) { const category = product.category; commit((next) => { next.products.splice(next.products.findIndex((item) => item.id === id), 1); }); select({ kind: "category", slug: category }, "preview"); } }}>Eliminar pieza</button>
+    </div>
+  );
 }

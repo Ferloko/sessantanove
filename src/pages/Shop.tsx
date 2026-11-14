@@ -8,6 +8,8 @@ import { NotFound } from "../App";
 import { Panel } from "../components/Chrome";
 import { ProductPlate } from "../components/ProductArt";
 import { useCart } from "../lib/cart";
+import { useContentVersion } from "../lib/content";
+import { EMBEDDED } from "../lib/editBridge";
 
 function useTitle(title: string) {
   useEffect(() => { document.title = `${title} — Sessanta Nove`; }, [title]);
@@ -25,11 +27,12 @@ function WishButton({ product }: { product: Product }) {
 
 /** Celda de producto: lámina, favorito, datos y mini selector de color que cambia la imagen en la propia cuadrícula. */
 function ProductCell({ product, big = false }: { product: Product; big?: boolean }) {
-  const [index, setIndex] = useState(0);
+  const [chosen, setIndex] = useState(0);
+  const index = chosen < product.colors.length ? chosen : 0;
   const color = product.colors[index];
   const href = `/producto/${product.id}${index > 0 ? `?color=${encodeURIComponent(color.name)}` : ""}`;
   return (
-    <article className={`cell ${big ? "cell-big" : ""}`}>
+    <article className={`cell ${big ? "cell-big" : ""}`} data-edit={`product:${product.id}`} draggable={EMBEDDED || undefined}>
       <Link href={href} className="cell-link" aria-label={`${product.name}, ${formatPrice(product.price)}`}>
         <ProductPlate product={product} color={color.name} />
         <div className="cell-info">
@@ -52,9 +55,9 @@ function ProductCell({ product, big = false }: { product: Product; big?: boolean
   );
 }
 
-function EditorialCell({ editorial }: { editorial: Editorial }) {
+function EditorialCell({ editorial, target }: { editorial: Editorial; target: string }) {
   return (
-    <div className={`cell cell-big cell-editorial ${editorial.dark ? "is-dark" : ""}`} style={{ background: editorial.background }}>
+    <div className={`cell cell-big cell-editorial ${editorial.dark ? "is-dark" : ""}`} style={{ background: editorial.background }} data-edit={target}>
       {editorial.image ? <img src={editorial.image} alt="" loading="lazy" /> : <div className="monogram" aria-hidden="true" />}
       <div className="editorial-copy">
         <span className="editorial-title">{editorial.title}</span>
@@ -73,7 +76,7 @@ export function Home() {
 
   return (
     <main>
-      <section className="hero">
+      <section className="hero" data-edit="hero">
         {hero.image ? <img className="hero-image" src={hero.image} alt="" /> : <div className="hero-pattern" aria-hidden="true"><div className="monogram" /></div>}
         <div className="hero-copy">
           <span className="eyebrow">{hero.eyebrow}</span>
@@ -88,20 +91,21 @@ export function Home() {
           {categories.map((category) => {
             const cover = products.find((product) => product.category === category.slug);
             return (
-              <Link key={category.slug} href={`/coleccion/${category.slug}`} className="explore-tile">
+              <Link key={category.slug} href={`/coleccion/${category.slug}`} className="explore-tile" data-edit={`category:${category.slug}`}>
                 {category.image ? <div className="plate"><img src={category.image} alt="" loading="lazy" /></div> : cover && <ProductPlate product={cover} />}
                 <span>{category.name}</span>
               </Link>
             );
           })}
+          {EMBEDDED && <button type="button" className="explore-tile add-tile" data-add="category"><span className="plate"><span>+</span></span><span>Nueva categoría</span></button>}
         </div>
       </section>
 
       {lines.map((line) => {
         const picks = products.filter((product) => product.line === line.slug).slice(0, 4);
         return (
-          <section key={line.slug} className="line">
-            <Link href={`/linea/${line.slug}`} className="line-hero" style={{ background: line.background }}>
+          <section key={line.slug} className="line" id={`linea-${line.slug}`}>
+            <Link href={`/linea/${line.slug}`} className="line-hero" style={{ background: line.background }} data-edit={`line:${line.slug}`}>
               {line.image ? <img className="hero-image" src={line.image} alt="" loading="lazy" /> : <div className="hero-pattern" aria-hidden="true"><div className="monogram" /></div>}
               <div className="hero-copy">
                 <span className="eyebrow">{line.eyebrow}</span>
@@ -117,6 +121,7 @@ export function Home() {
           </section>
         );
       })}
+      {EMBEDDED && <div className="add-band"><button type="button" className="btn btn-outline" data-add="line">+ Nueva colección</button></div>}
 
       <section className="maison" id="maison">
         <div className="monogram" aria-hidden="true" />
@@ -159,6 +164,7 @@ export function Collection({ category: categorySlug, line: lineSlug, gender }: {
   const [filters, setFilters] = useState(false);
   const genderOnly = fixedGender && !lineSlug ? fixedGender : undefined;
 
+  const version = useContentVersion();
   const title = category?.name ?? (line ? `Colección ${line.name}` : genderOnly ? (genderOnly === "mujer" ? "Mujer" : "Hombre") : "Todas las creaciones");
   useTitle(title);
 
@@ -170,7 +176,7 @@ export function Collection({ category: categorySlug, line: lineSlug, gender }: {
       (tab === "todo" || (tab === "novedad" ? product.isNew : matchesGender(product, tab))));
     if (sort !== "destacados") result.sort((a, b) => (sort === "asc" ? a.price - b.price : b.price - a.price));
     return result;
-  }, [category, line, genderOnly, tab, sort]);
+  }, [category, line, genderOnly, tab, sort, version]);
 
   if ((categorySlug && !category) || (lineSlug && !line) || (gender && !fixedGender)) return <NotFound />;
   const tabs = TABS.filter(([id]) => !genderOnly || id === "todo" || id === "novedad");
@@ -178,7 +184,8 @@ export function Collection({ category: categorySlug, line: lineSlug, gender }: {
   const curated = tab === "todo" && sort === "destacados";
   const editorials = (curated && category?.editorials) || [];
   // Si la última fila de 4 queda incompleta se rellena con celdas de la casa para que no haya huecos.
-  const units = list.reduce((sum, product) => sum + (curated && category && product.big ? 4 : 1), editorials.length * 4);
+  const adding = EMBEDDED && Boolean(category);
+  const units = list.reduce((sum, product) => sum + (curated && category && product.big ? 4 : 1), editorials.length * 4 + (adding ? 1 : 0));
   const fillers = (4 - (units % 4)) % 4;
 
   return (
@@ -193,17 +200,18 @@ export function Collection({ category: categorySlug, line: lineSlug, gender }: {
         </div>
       </header>
 
-      {list.length === 0 ? (
+      {list.length === 0 && !adding ? (
         <div className="page page-center"><p className="muted">No hay piezas con este filtro.</p><button className="btn btn-outline" onClick={() => setTab("todo")}>Ver todo</button></div>
       ) : (
         <div className="cells">
           {list.map((product, position) => (
             <Fragment key={product.id}>
-              {editorials.filter((block) => block.position === position).map((block) => <EditorialCell key={block.title} editorial={block} />)}
+              {editorials.map((block, at) => block.position === position && <EditorialCell key={at} editorial={block} target={`editorial:${category!.slug}:${at}`} />)}
               <ProductCell product={product} big={curated && Boolean(category) && product.big} />
             </Fragment>
           ))}
-          {editorials.filter((block) => block.position >= list.length).map((block) => <EditorialCell key={block.title} editorial={block} />)}
+          {editorials.map((block, at) => block.position >= list.length && <EditorialCell key={at} editorial={block} target={`editorial:${category!.slug}:${at}`} />)}
+          {adding && <button type="button" className="cell cell-add" data-add={`product:${category!.slug}`}><span>+</span>Nueva pieza</button>}
           {Array.from({ length: fillers }, (_, index) => <div key={`filler-${index}`} className="cell cell-filler" aria-hidden="true"><span className="sn-mark" /></div>)}
         </div>
       )}

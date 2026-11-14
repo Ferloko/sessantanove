@@ -1,9 +1,11 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, Route, Switch, useLocation } from "wouter";
 import { Footer, Header } from "./components/Chrome";
 import { MonogramDefs } from "./components/MonogramDefs";
 import { CartProvider } from "./lib/cart";
-import { isPreviewing, loadPublishedContent, stopPreview, useContentVersion } from "./lib/content";
+import { SUPABASE_URL } from "../shared/config";
+import { loadPublishedContent, useContentVersion } from "./lib/content";
+import { EMBEDDED, hasAtelierSession, reportLocation, startBridge } from "./lib/editBridge";
 import { Checkout, PaymentResult, SimulatedPayment } from "./pages/Pay";
 import { Collection, Favorites, Home, ProductPage } from "./pages/Shop";
 
@@ -26,20 +28,18 @@ export function NotFound() {
   );
 }
 
-function PreviewBar() {
-  return (
-    <div className="preview-bar" role="status">
-      <span>Vista previa del borrador — aún no está publicado</span>
-      <Link href="/atelier">Volver al Creador</Link>
-      <button onClick={stopPreview}>Salir de la vista previa</button>
-    </div>
-  );
+/** Acceso rápido al Atelier: solo aparece en el navegador donde ya se ha iniciado sesión como creador. */
+function AtelierPill() {
+  const [visible] = useState(() => !EMBEDDED && hasAtelierSession(SUPABASE_URL));
+  return visible ? <Link href="/atelier" className="atelier-pill">Editar en el Atelier</Link> : null;
 }
 
 export default function App() {
   const version = useContentVersion();
-  const [location] = useLocation();
-  useEffect(() => { void loadPublishedContent(); }, []);
+  const [location, navigate] = useLocation();
+  useEffect(() => { if (!EMBEDDED) void loadPublishedContent(); }, []);
+  useEffect(() => startBridge(navigate), [navigate]);
+  useEffect(() => { reportLocation(location); }, [location]);
 
   if (location.startsWith("/atelier")) {
     return <><MonogramDefs /><Suspense fallback={<main className="page page-center"><span className="spinner" /></main>}><Atelier /></Suspense></>;
@@ -51,7 +51,7 @@ export default function App() {
       <MonogramDefs />
       <a className="skip-link" href="#contenido">Saltar al contenido</a>
       <Header />
-      <div id="contenido" key={version}>
+      <div id="contenido" key={EMBEDDED ? "atelier" : version}>
         <Switch>
           <Route path="/" component={Home} />
           <Route path="/coleccion">{() => <Collection key="todo" />}</Route>
@@ -68,7 +68,7 @@ export default function App() {
         </Switch>
       </div>
       <Footer />
-      {isPreviewing() && <PreviewBar />}
+      <AtelierPill />
     </CartProvider>
   );
 }

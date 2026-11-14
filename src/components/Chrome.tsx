@@ -179,6 +179,21 @@ export function Header() {
   );
 }
 
+/**
+ * Puerta escondida al Atelier: la marca SN del pie de página. Tres clics seguidos abren /atelier.
+ * No tiene aspecto de botón ni aparece en el menú.
+ */
+function AtelierDoor() {
+  const [, navigate] = useLocation();
+  const clicks = useRef<number[]>([]);
+  const knock = () => {
+    const now = Date.now();
+    clicks.current = [...clicks.current.filter((time) => now - time < 1200), now];
+    if (clicks.current.length >= 3) { clicks.current = []; navigate("/atelier"); }
+  };
+  return <span className="sn-mark atelier-door" aria-hidden="true" onClick={knock} />;
+}
+
 export function Footer() {
   return (
     <footer className="site-footer">
@@ -199,7 +214,7 @@ export function Footer() {
           <p>Pago seguro mediante Fleeca Bank.</p>
         </div>
       </div>
-      <span className="sn-mark" aria-hidden="true" />
+      <AtelierDoor />
       <div className="footer-mark">Sessanta Nove</div>
       <p className="footer-legal">© {new Date().getFullYear()} Sessanta Nove. Sitio de ficción para un servidor de roleplay: marca, productos y pagos pertenecen al juego.</p>
     </footer>
