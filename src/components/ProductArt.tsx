@@ -205,7 +205,7 @@ export function ProductPlate({ product, color, shot = 0, className = "" }: { pro
   const image = chosen.images?.[shot];
   return (
     <div className={`plate ${!image && shot > 0 ? "plate-detail" : ""} ${className}`}>
-      {image ? <img src={image} alt={`${product.name}, ${chosen.name}`} loading="lazy" /> : <Art kind={product.art} color={chosen} className="plate-art" />}
+      {image ? <img src={image} alt={`${product.name}, ${chosen.name}`} loading="lazy" onLoad={(event) => { event.currentTarget.dataset.loaded = ""; }} /> : <Art kind={product.art} color={chosen} className="plate-art" />}
     </div>
   );
 }

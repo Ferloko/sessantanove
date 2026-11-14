@@ -131,19 +131,32 @@ export function Header() {
   const [menu, setMenu] = useState(false);
   const [search, setSearch] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [hidden, setHidden] = useState(false);
   const overHero = location === "/" && !scrolled;
 
+  // Como en las grandes casas: la cabecera se esconde al bajar y reaparece en cuanto se sube.
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 40);
+    let last = window.scrollY;
+    let frame = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const y = window.scrollY;
+        setScrolled(y > 40);
+        if (Math.abs(y - last) > 6) setHidden(y > last && y > 160);
+        last = y;
+      });
+    };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    return () => { window.removeEventListener("scroll", onScroll); cancelAnimationFrame(frame); };
   }, []);
+  useEffect(() => { setHidden(false); }, [location]);
   useEffect(() => { setMenu(false); setSearch(false); }, [location]);
 
   return (
     <>
-      <header className={`site-header ${overHero ? "is-over" : ""}`}>
+      <header className={`site-header ${overHero ? "is-over" : ""} ${hidden && !menu && !search ? "is-hidden" : ""}`}>
         <div className="header-side">
           <button className="header-btn" onClick={() => setMenu(true)} aria-label="Abrir menú"><MenuIcon /><span>Menú</span></button>
           <button className="header-btn" onClick={() => setSearch(true)} aria-label="Buscar"><SearchIcon /><span>Buscar</span></button>
@@ -153,7 +166,7 @@ export function Header() {
           <a href="#contacto" className="header-btn header-text">Contacto</a>
           <Link href="/favoritos" className="header-btn" aria-label={`Favoritos, ${wishlist.length} piezas`}><HeartIcon /></Link>
           <button className="header-btn" onClick={() => setOpen(true)} aria-label={`Abrir bolsa, ${count} artículos`}>
-            <BagIcon /><span className="bag-count">{count}</span>
+            <BagIcon /><span className="bag-count" key={count}>{count}</span>
           </button>
         </div>
       </header>

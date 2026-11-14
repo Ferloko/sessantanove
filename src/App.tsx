@@ -6,6 +6,7 @@ import { CartProvider } from "./lib/cart";
 import { SUPABASE_URL } from "../shared/config";
 import { loadPublishedContent, useContentVersion } from "./lib/content";
 import { EMBEDDED, hasAtelierSession, reportLocation, startBridge } from "./lib/editBridge";
+import { startMotion } from "./lib/motion";
 import { Checkout, PaymentResult, SimulatedPayment } from "./pages/Pay";
 import { Collection, Favorites, Home, ProductPage } from "./pages/Shop";
 
@@ -28,6 +29,32 @@ export function NotFound() {
   );
 }
 
+/** Entrada de la casa: la marca aparece y se retira, una vez por visita. */
+function Intro() {
+  const [phase, setPhase] = useState<"on" | "out" | "off">(() => {
+    if (EMBEDDED || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return "off";
+    try {
+      if (sessionStorage.getItem("sn_intro")) return "off";
+      sessionStorage.setItem("sn_intro", "1");
+    } catch { return "off"; }
+    document.documentElement.classList.add("has-intro");
+    return "on";
+  });
+  useEffect(() => {
+    if (phase === "off") return;
+    const leave = window.setTimeout(() => setPhase("out"), 1300);
+    const done = window.setTimeout(() => setPhase("off"), 2300);
+    return () => { window.clearTimeout(leave); window.clearTimeout(done); };
+  }, [phase]);
+  if (phase === "off") return null;
+  return (
+    <div className={`intro ${phase === "out" ? "is-out" : ""}`} aria-hidden="true" onClick={() => setPhase("off")}>
+      <span className="sn-mark" />
+      <span className="intro-word">Sessanta Nove</span>
+    </div>
+  );
+}
+
 /** Acceso rápido al Atelier: solo aparece en el navegador donde ya se ha iniciado sesión como creador. */
 function AtelierPill() {
   const [visible] = useState(() => !EMBEDDED && hasAtelierSession(SUPABASE_URL));
@@ -39,6 +66,7 @@ export default function App() {
   const [location, navigate] = useLocation();
   useEffect(() => { if (!EMBEDDED) void loadPublishedContent(); }, []);
   useEffect(() => startBridge(navigate), [navigate]);
+  useEffect(() => startMotion(), []);
   useEffect(() => { reportLocation(location); }, [location]);
 
   if (location.startsWith("/atelier")) {
@@ -52,6 +80,7 @@ export default function App() {
       <a className="skip-link" href="#contenido">Saltar al contenido</a>
       <Header />
       <div id="contenido" key={EMBEDDED ? "atelier" : version}>
+        <div className="page-fade" key={location}>
         <Switch>
           <Route path="/" component={Home} />
           <Route path="/coleccion">{() => <Collection key="todo" />}</Route>
@@ -66,9 +95,11 @@ export default function App() {
           <Route path="/pago/simulado" component={SimulatedPayment} />
           <Route component={NotFound} />
         </Switch>
+        </div>
       </div>
       <Footer />
       <AtelierPill />
+      <Intro />
     </CartProvider>
   );
 }

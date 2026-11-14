@@ -77,8 +77,8 @@ export function startBridge(navigate: (path: string) => void): () => void {
     if (add) { event.preventDefault(); event.stopPropagation(); send({ type: "sn-add", target: add.dataset.add! }); return; }
     const editable = target.closest<HTMLElement>("[data-edit]");
     if (!editable) return;
-    // Los controles propios de la pieza (colores, favorito) siguen funcionando.
-    if (!target.closest(".cell-dots, .wish")) { event.preventDefault(); event.stopPropagation(); }
+    // Los controles propios de la pieza (colores, favorito, flechas) siguen funcionando.
+    if (!target.closest(".cell-dots, .wish, .cell-arrow")) { event.preventDefault(); event.stopPropagation(); }
     send({ type: "sn-select", target: editable.dataset.edit! });
   };
 

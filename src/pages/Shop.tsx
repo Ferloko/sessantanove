@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "wouter";
 import {
   categories, formatPrice, getCategory, getColor, getLine, getProduct, hero, lines, matchesGender, products, skuOf,
@@ -25,27 +25,58 @@ function WishButton({ product }: { product: Product }) {
   );
 }
 
-/** Celda de producto: lámina, favorito, datos y mini selector de color que cambia la imagen en la propia cuadrícula. */
-function ProductCell({ product, big = false }: { product: Product; big?: boolean }) {
+const Chevron = ({ flip = false }: { flip?: boolean }) => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={flip ? { transform: "scaleX(-1)" } : undefined}><path d="m9 5 7 7-7 7" /></svg>
+);
+
+/**
+ * Celda de producto: carrusel de imágenes con flechas a los lados (y deslizar en el móvil), favorito,
+ * datos y mini selector de color que cambia las imágenes en la propia cuadrícula.
+ */
+function ProductCell({ product, big = false, delay = 0 }: { product: Product; big?: boolean; delay?: number }) {
   const [chosen, setIndex] = useState(0);
+  const [shot, setShot] = useState(0);
+  const touch = useRef<{ x: number; y: number; swiped: boolean } | null>(null);
   const index = chosen < product.colors.length ? chosen : 0;
   const color = product.colors[index];
+  // Con fotos, una vista por foto; sin fotos, la ilustración completa y un detalle ampliado.
+  const shots = color.images?.length ? color.images.length : 2;
+  const current = Math.min(shot, shots - 1);
+  const go = (delta: number) => setShot((Math.min(shot, shots - 1) + delta + shots) % shots);
   const href = `/producto/${product.id}${index > 0 ? `?color=${encodeURIComponent(color.name)}` : ""}`;
   return (
-    <article className={`cell ${big ? "cell-big" : ""}`} data-edit={`product:${product.id}`} draggable={EMBEDDED || undefined}>
-      <Link href={href} className="cell-link" aria-label={`${product.name}, ${formatPrice(product.price)}`}>
-        <ProductPlate product={product} color={color.name} />
+    <article className={`cell ${big ? "cell-big" : ""}`} data-edit={`product:${product.id}`} draggable={EMBEDDED || undefined} data-reveal="" style={{ "--d": delay } as CSSProperties}>
+      <Link href={href} className="cell-link" aria-label={`${product.name}, ${formatPrice(product.price)}`} draggable={false}
+        onTouchStart={(event) => { touch.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, swiped: false }; }}
+        onTouchEnd={(event) => {
+          const start = touch.current;
+          if (!start || shots < 2) return;
+          const dx = event.changedTouches[0].clientX - start.x;
+          const dy = event.changedTouches[0].clientY - start.y;
+          if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { start.swiped = true; go(dx < 0 ? 1 : -1); }
+        }}
+        onClick={(event) => { if (touch.current?.swiped) { event.preventDefault(); touch.current = null; } }}>
+        <div className="cell-track" style={{ transform: `translate3d(${-current * 100}%, 0, 0)` }}>
+          {Array.from({ length: shots }, (_, at) => <ProductPlate key={`${color.name}-${at}`} product={product} color={color.name} shot={at} />)}
+        </div>
         <div className="cell-info">
           {product.isNew && <span className="cell-flag">Nuevo</span>}
           <span className="cell-name">{product.name}</span>
           <span className="cell-price">{formatPrice(product.price)}</span>
         </div>
       </Link>
+      {shots > 1 && (
+        <>
+          <button type="button" className="cell-arrow is-prev" onClick={() => go(-1)} aria-label={`Imagen anterior de ${product.name}`}><Chevron flip /></button>
+          <button type="button" className="cell-arrow is-next" onClick={() => go(1)} aria-label={`Imagen siguiente de ${product.name}`}><Chevron /></button>
+          <div className="cell-progress" aria-hidden="true"><span style={{ width: `${100 / shots}%`, transform: `translateX(${current * 100}%)` }} /></div>
+        </>
+      )}
       <WishButton product={product} />
       {product.colors.length > 1 && (
         <div className="cell-dots" role="group" aria-label={`Colores de ${product.name}`}>
           {product.colors.map((option, position) => (
-            <button key={option.name} type="button" className={`dot ${position === index ? "is-active" : ""}`} aria-pressed={position === index} aria-label={option.name} title={option.name} onClick={() => setIndex(position)}>
+            <button key={option.name} type="button" className={`dot ${position === index ? "is-active" : ""}`} aria-pressed={position === index} aria-label={option.name} title={option.name} onClick={() => { setIndex(position); setShot(0); }}>
               <span style={{ background: option.hex }} />
             </button>
           ))}
@@ -57,7 +88,7 @@ function ProductCell({ product, big = false }: { product: Product; big?: boolean
 
 function EditorialCell({ editorial, target }: { editorial: Editorial; target: string }) {
   return (
-    <div className={`cell cell-big cell-editorial ${editorial.dark ? "is-dark" : ""}`} style={{ background: editorial.background }} data-edit={target}>
+    <div className={`cell cell-big cell-editorial ${editorial.dark ? "is-dark" : ""}`} style={{ background: editorial.background }} data-edit={target} data-reveal="">
       {editorial.image ? <img src={editorial.image} alt="" loading="lazy" /> : <div className="monogram" aria-hidden="true" />}
       <div className="editorial-copy">
         <span className="editorial-title">{editorial.title}</span>
@@ -77,8 +108,10 @@ export function Home() {
   return (
     <main>
       <section className="hero" data-edit="hero">
-        {hero.image ? <img className="hero-image" src={hero.image} alt="" /> : <div className="hero-pattern" aria-hidden="true"><div className="monogram" /></div>}
-        <div className="hero-copy">
+        <div className="hero-media" data-parallax="">
+          {hero.image ? <img className="hero-image" src={hero.image} alt="" /> : <div className="hero-pattern" aria-hidden="true"><div className="monogram" /></div>}
+        </div>
+        <div className="hero-copy is-intro">
           <span className="eyebrow">{hero.eyebrow}</span>
           <h1 className="hero-title">{hero.title}</h1>
           <Link href={hero.href} className="link-underline">{hero.cta}</Link>
@@ -86,12 +119,12 @@ export function Home() {
       </section>
 
       <section className="explore">
-        <h2 className="display">Explore la selección de creaciones de la Maison</h2>
+        <h2 className="display" data-reveal="">Explore la selección de creaciones de la Maison</h2>
         <div className="explore-grid">
-          {categories.map((category) => {
+          {categories.map((category, position) => {
             const cover = products.find((product) => product.category === category.slug);
             return (
-              <Link key={category.slug} href={`/coleccion/${category.slug}`} className="explore-tile" data-edit={`category:${category.slug}`}>
+              <Link key={category.slug} href={`/coleccion/${category.slug}`} className="explore-tile" data-edit={`category:${category.slug}`} data-reveal="" style={{ "--d": position % 4 } as CSSProperties}>
                 {category.image ? <div className="plate"><img src={category.image} alt="" loading="lazy" /></div> : cover && <ProductPlate product={cover} />}
                 <span>{category.name}</span>
               </Link>
@@ -106,15 +139,17 @@ export function Home() {
         return (
           <section key={line.slug} className="line" id={`linea-${line.slug}`}>
             <Link href={`/linea/${line.slug}`} className="line-hero" style={{ background: line.background }} data-edit={`line:${line.slug}`}>
-              {line.image ? <img className="hero-image" src={line.image} alt="" loading="lazy" /> : <div className="hero-pattern" aria-hidden="true"><div className="monogram" /></div>}
-              <div className="hero-copy">
+              <div className="hero-media" data-parallax="">
+                {line.image ? <img className="hero-image" src={line.image} alt="" loading="lazy" /> : <div className="hero-pattern" aria-hidden="true"><div className="monogram" /></div>}
+              </div>
+              <div className="hero-copy" data-reveal="">
                 <span className="eyebrow">{line.eyebrow}</span>
                 <h2 className="hero-title">{line.title}</h2>
                 <span className="link-underline">Descubrir {line.name}</span>
               </div>
             </Link>
-            <div className="cells">{picks.map((product) => <ProductCell key={product.id} product={product} />)}</div>
-            <div className="line-cta">
+            <div className="cells">{picks.map((product, position) => <ProductCell key={product.id} product={product} delay={position} />)}</div>
+            <div className="line-cta" data-reveal="">
               <Link href={`/linea/${line.slug}/mujer`} className="btn btn-outline">Descubre la colección de Mujer</Link>
               <Link href={`/linea/${line.slug}/hombre`} className="btn btn-outline">Descubre la colección de Hombre</Link>
             </div>
@@ -125,9 +160,9 @@ export function Home() {
 
       <section className="maison" id="maison">
         <div className="monogram" aria-hidden="true" />
-        <span className="eyebrow">La Maison</span>
-        <p className="maison-quote">«El lujo no se anuncia. Se reconoce.»</p>
-        <p className="maison-text">
+        <span className="eyebrow" data-reveal="">La Maison</span>
+        <p className="maison-quote" data-reveal="" style={{ "--d": 1 } as CSSProperties}>«El lujo no se anuncia. Se reconoce.»</p>
+        <p className="maison-text" data-reveal="" style={{ "--d": 2 } as CSSProperties}>
           Sessanta Nove nació en un pequeño taller de marroquinería con una idea sencilla: hacer pocas cosas y hacerlas para siempre.
           Hoy la casa viste, calza y acompaña a quienes entienden que la elegancia está en el detalle que casi nadie ve.
         </p>
@@ -138,8 +173,8 @@ export function Home() {
           ["Asesor personal", "Tras tu compra, un asesor de la Maison te contacta para preparar y entregar tu pedido."],
           ["Pago con Fleeca Bank", "Paga con tu cuenta bancaria desde la pasarela oficial. Nunca vemos tus credenciales."],
           ["Hecho por encargo", "Baúles, grabados y tallas especiales bajo pedido. Consúltalo en las notas de tu compra."],
-        ].map(([title, text]) => (
-          <div key={title} className="service">
+        ].map(([title, text], position) => (
+          <div key={title} className="service" data-reveal="" style={{ "--d": position } as CSSProperties}>
             <h3>{title}</h3>
             <p>{text}</p>
           </div>
@@ -190,7 +225,7 @@ export function Collection({ category: categorySlug, line: lineSlug, gender }: {
 
   return (
     <main className="listing">
-      <header className="listing-head">
+      <header className="listing-head" data-reveal="">
         <nav className="crumbs" aria-label="Ruta"><Link href="/coleccion">Colección</Link>{line && <><span aria-hidden="true">/</span><span>Líneas</span></>}</nav>
         <h1 className="listing-title">{title}</h1>
         <div className="tabs" role="tablist" aria-label="Filtrar">
@@ -207,7 +242,7 @@ export function Collection({ category: categorySlug, line: lineSlug, gender }: {
           {list.map((product, position) => (
             <Fragment key={product.id}>
               {editorials.map((block, at) => block.position === position && <EditorialCell key={at} editorial={block} target={`editorial:${category!.slug}:${at}`} />)}
-              <ProductCell product={product} big={curated && Boolean(category) && product.big} />
+              <ProductCell product={product} big={curated && Boolean(category) && product.big} delay={position % 4} />
             </Fragment>
           ))}
           {editorials.map((block, at) => block.position >= list.length && <EditorialCell key={at} editorial={block} target={`editorial:${category!.slug}:${at}`} />)}
@@ -246,7 +281,7 @@ export function Favorites() {
   return (
     <main className="listing">
       <header className="listing-head"><h1 className="listing-title">Favoritos</h1></header>
-      {list.length ? <div className="cells">{list.map((product) => <ProductCell key={product.id} product={product} />)}</div> : (
+      {list.length ? <div className="cells">{list.map((product, position) => <ProductCell key={product.id} product={product} delay={position % 4} />)}</div> : (
         <div className="page page-center">
           <p className="muted">Aún no has guardado ninguna pieza. Pulsa el corazón de un producto para añadirlo.</p>
           <Link href="/coleccion" className="btn btn-outline">Descubrir la colección</Link>
@@ -272,9 +307,16 @@ export function ProductPage({ id }: { id: string }) {
   const related = products.filter((item) => item.category === product.category && item.id !== product.id);
   const more = [...related, ...products.filter((item) => item.line === product.line && item.id !== product.id && !related.includes(item))].slice(0, 4);
 
+  const [added, setAdded] = useState(0);
+  useEffect(() => {
+    if (!added) return;
+    const timer = window.setTimeout(() => setAdded(0), 1800);
+    return () => window.clearTimeout(timer);
+  }, [added]);
   const submit = () => {
     if (product.sizes && !size) { setMissing(true); return; }
     add(product.id, color.name, size);
+    setAdded(Date.now());
   };
 
   return (
@@ -315,7 +357,7 @@ export function ProductPage({ id }: { id: string }) {
             )}
 
             <div className="pdp-actions">
-              <button className="btn btn-solid btn-block" onClick={submit}>Añadir a la bolsa</button>
+              <button className={`btn btn-solid btn-block btn-bag ${added ? "is-added" : ""}`} onClick={submit}><span className="btn-label" key={added ? "ok" : "add"}>{added ? "Añadido a tu bolsa ✓" : "Añadir a la bolsa"}</span></button>
               <a className="btn btn-outline btn-block" href="#contacto">Contacte un asesor</a>
             </div>
 
@@ -334,8 +376,8 @@ export function ProductPage({ id }: { id: string }) {
 
       {more.length > 0 && (
         <section className="related">
-          <h2 className="display">También te puede interesar</h2>
-          <div className="cells">{more.map((item) => <ProductCell key={item.id} product={item} />)}</div>
+          <h2 className="display" data-reveal="">También te puede interesar</h2>
+          <div className="cells">{more.map((item, position) => <ProductCell key={item.id} product={item} delay={position} />)}</div>
         </section>
       )}
     </main>
