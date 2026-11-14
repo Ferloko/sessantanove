@@ -58,14 +58,16 @@ La tienda se edita desde dentro, viendo en todo momento cómo quedará publicada
   «Editar en el Atelier».
 
 **Cómo se usa**
-- A la derecha está la tienda real con tu borrador. **Haz clic en cualquier cosa** (portada, categoría,
-  colección, pieza, bloque editorial) para editarla en el panel de la izquierda.
-- **«+ Nueva pieza»** aparece al final de cada categoría y en su panel: la pieza se crea, se coloca la
-  primera y el cursor queda en su nombre. Su dirección (URL) se genera sola a partir del nombre.
-- **Fotos**: arrástralas al panel o **suéltalas directamente sobre una pieza** de la vista previa.
-- **Orden**: arrastra las piezas en la vista previa o usa ↑ ↓ en la lista de la categoría.
-- **Deshacer / rehacer**: botones ↶ ↷ o Ctrl+Z / Ctrl+Shift+Z.
-- «Navegar» permite moverte por la tienda como un cliente; «Móvil» la muestra a tamaño de teléfono.
+- La tienda ocupa **toda la pantalla** con tu borrador, tal y como quedará publicada.
+- **Haz clic en cualquier cosa** (portada, categoría, colección, pieza, bloque editorial): se abre una
+  **ventana flotante junto a ese elemento**. Arrástrala por su cabecera para dejarla donde quieras (desde
+  entonces se queda ahí), minimízala con – o ciérrala con × o Esc. ← vuelve al elemento superior.
+- La **barra flotante** de abajo (también se puede arrastrar) tiene deshacer/rehacer, «Contenido» (lista de
+  categorías, colecciones y buscador de piezas), Editar/Navegar, Ordenador/Móvil, Descartar y Publicar.
+- **«+ Nueva pieza»** aparece al final de cada categoría: la pieza se crea, se coloca la primera y el
+  cursor queda en su nombre. Su dirección (URL) se genera sola a partir del nombre.
+- **Fotos**: arrástralas a la ventana o **suéltalas directamente sobre una pieza** de la tienda.
+- **Orden**: arrastra las piezas en la tienda o usa ↑ ↓ en la lista de la categoría.
 - **Publicar** comprueba que no falte nada (nombres, precios, colores), guarda y verifica que la tienda
   ya sirve lo publicado. El borrador se guarda en tu navegador por si cierras la pestaña.
 
@@ -74,6 +76,14 @@ El contenido y las fotos se guardan en el proyecto Supabase «sessanta-nove»
 para autorizar a otra persona, añade su correo ahí desde el editor SQL de Supabase. El servidor lee los
 precios publicados antes de cobrar. Mientras no se publique nada, la tienda muestra el contenido inicial de
 [`shared/seed.ts`](shared/seed.ts).
+
+## Animaciones
+
+Introducción con la marca, zoom y parallax en las portadas, aparición escalonada al hacer scroll,
+carrusel de imágenes con flechas, menú escalonado y transiciones entre páginas
+([`src/lib/motion.ts`](src/lib/motion.ts) y el final de [`src/styles.css`](src/styles.css)).
+Si el sistema tiene activado «reducir movimiento» (en Windows: *Accesibilidad → Efectos visuales →
+Efectos de animación*), se mantienen los fundidos y se quitan zoom, parallax y desplazamientos.
 
 ## Logo
 

@@ -20,7 +20,11 @@ export type ToAtelier =
   | { type: "sn-add"; target: string }
   | { type: "sn-move"; id: string; before: string }
   | { type: "sn-files"; target: string; files: File[] }
-  | { type: "sn-history"; action: "undo" | "redo" };
+  | { type: "sn-history"; action: "undo" | "redo" }
+  | { type: "sn-rect"; target: string; rect: Box }
+  | { type: "sn-escape" };
+
+export interface Box { top: number; left: number; width: number; height: number }
 
 export type ToStore =
   | { type: "sn-draft"; content: Content }
@@ -41,18 +45,30 @@ function paintSelection() {
   if (selected) document.querySelectorAll(`[data-edit="${CSS.escape(selected)}"]`).forEach((element) => element.classList.add("is-selected"));
 }
 
-function reveal() {
-  if (!selected) return;
+/** Lleva el elemento seleccionado a la vista. Devuelve true si ha tenido que desplazarse. */
+function reveal(): boolean {
+  if (!selected) return false;
   const element = document.querySelector(`[data-edit="${CSS.escape(selected)}"]`);
-  if (!element) return;
+  if (!element) return false;
   const box = element.getBoundingClientRect();
-  if (box.top < 70 || box.bottom > window.innerHeight) element.scrollIntoView({ block: "center", behavior: "smooth" });
+  if (box.top >= 70 && box.bottom <= window.innerHeight) return false;
+  element.scrollIntoView({ block: "center", behavior: "smooth" });
+  return true;
+}
+
+/** Envía al Atelier la posición en pantalla del elemento seleccionado, para colocar su ventana al lado. */
+function sendRect(target = selected, element?: Element | null) {
+  if (!target) return;
+  const node = element ?? document.querySelector(`[data-edit="${CSS.escape(target)}"]`);
+  if (!node) return;
+  const box = node.getBoundingClientRect();
+  send({ type: "sn-rect", target, rect: { top: box.top, left: box.left, width: box.width, height: box.height } });
 }
 
 /** Arranca el modo edición dentro del iframe. `navigate` cambia de página sin recargar. */
 export function startBridge(navigate: (path: string) => void): () => void {
   if (!EMBEDDED) return () => undefined;
-  document.documentElement.classList.add("is-editing");
+  document.documentElement.classList.add("is-editing", "is-embedded");
 
   const onMessage = (event: MessageEvent<ToStore>) => {
     if (event.origin !== window.location.origin || event.source !== window.parent) return;
@@ -62,7 +78,8 @@ export function startBridge(navigate: (path: string) => void): () => void {
     else if (message?.type === "sn-select") {
       selected = message.target;
       paintSelection();
-      if (message.reveal) window.setTimeout(reveal, 120);
+      if (message.reveal) window.setTimeout(() => { const moved = reveal(); window.setTimeout(() => sendRect(), moved ? 750 : 0); }, 250);
+      else sendRect();
     } else if (message?.type === "sn-mode") {
       editing = message.editing;
       document.documentElement.classList.toggle("is-editing", editing);
@@ -80,6 +97,7 @@ export function startBridge(navigate: (path: string) => void): () => void {
     // Los controles propios de la pieza (colores, favorito, flechas) siguen funcionando.
     if (!target.closest(".cell-dots, .wish, .cell-arrow")) { event.preventDefault(); event.stopPropagation(); }
     send({ type: "sn-select", target: editable.dataset.edit! });
+    sendRect(editable.dataset.edit!, editable);
   };
 
   // Arrastrar piezas para reordenar y soltar fotos encima de cualquier elemento editable.
@@ -119,6 +137,7 @@ export function startBridge(navigate: (path: string) => void): () => void {
 
   // Deshacer / rehacer funcionan aunque el foco esté en la vista previa.
   const onKey = (event: KeyboardEvent) => {
+    if (event.key === "Escape") { send({ type: "sn-escape" }); return; }
     if (!(event.metaKey || event.ctrlKey)) return;
     const key = event.key.toLowerCase();
     if (key === "z" || key === "y") { event.preventDefault(); send({ type: "sn-history", action: key === "y" || event.shiftKey ? "redo" : "undo" }); }

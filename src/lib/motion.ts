@@ -2,11 +2,12 @@
  * Animaciones de la tienda:
  *  - `data-reveal`: el elemento aparece suavemente al entrar en pantalla (con `--d` para escalonar).
  *  - `data-parallax`: el fondo se desplaza más despacio que la página (portadas).
- * Se respeta «reducir movimiento» del sistema: en ese caso todo aparece sin animación.
+ * Con «reducir movimiento» en el sistema se usan fundidos suaves y no hay parallax.
  */
 export function startMotion(): () => void {
+  // Con «reducir movimiento» se mantienen los fundidos (CSS) pero no el parallax.
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduced || !("IntersectionObserver" in window)) {
+  if (!("IntersectionObserver" in window)) {
     document.documentElement.classList.add("no-motion");
     return () => undefined;
   }
@@ -34,6 +35,7 @@ export function startMotion(): () => void {
 
   let frame = 0;
   const parallax = () => {
+    if (reduced) return;
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
       const height = window.innerHeight;

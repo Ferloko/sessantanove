@@ -12,7 +12,7 @@ import { supabase, uploadAll } from "../atelier/supabase";
 import { Area, Chips, Field, ImageDrop, Price, Section, Text, Toggle } from "../atelier/ui";
 import { Art } from "../components/ProductArt";
 import { getPublished, setPublished } from "../lib/content";
-import type { ToAtelier, ToStore } from "../lib/editBridge";
+import type { Box, ToAtelier, ToStore } from "../lib/editBridge";
 
 /**
  * ATELIER — editor visual de la tienda.
@@ -58,7 +58,7 @@ function useHistory(initial: Content) {
   return { draft: history.stack[history.index], commit, undo, redo, reset, canUndo: history.index > 0, canRedo: history.index < history.stack.length - 1 };
 }
 
-// ── Vista previa: la tienda real en un iframe, escalada para verse a tamaño de escritorio ──
+// ── Vista previa: la tienda real a pantalla completa (o en un teléfono a escala) ──
 type Device = "desktop" | "mobile";
 const PreviewFrame = ({ device, frame }: { device: Device; frame: React.RefObject<HTMLIFrameElement | null> }) => {
   const box = useRef<HTMLDivElement>(null);
@@ -70,17 +70,78 @@ const PreviewFrame = ({ device, frame }: { device: Device; frame: React.RefObjec
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const base = device === "desktop" ? 1440 : 390;
-  const scale = device === "desktop" ? Math.min(1, size.width / base) : Math.min(1, (size.height - 24) / 844, size.width / base);
-  const height = device === "desktop" ? size.height / scale : 844;
+  const scale = Math.min(1, (size.height - 48) / 844, (size.width - 32) / 390);
   return (
-    <div className={`st-stage is-${device}`} ref={box}>
-      <div className="st-device" style={{ width: base * scale, height: height * scale }}>
-        <iframe ref={frame} title="Vista previa de la tienda" src="/?atelier=1" style={{ width: base, height, transform: `scale(${scale})` }} />
-      </div>
+    <div className={`fx-stage is-${device}`} ref={box}>
+      {device === "desktop"
+        ? <iframe ref={frame} title="Vista previa de la tienda" src="/?atelier=1" className="fx-frame" />
+        : (
+          <div className="fx-phone" style={{ width: 390 * scale, height: 844 * scale }}>
+            <iframe ref={frame} title="Vista previa de la tienda" src="/?atelier=1" style={{ width: 390, height: 844, transform: `scale(${scale})` }} />
+          </div>
+        )}
     </div>
   );
 };
+
+// ── Ventanas flotantes: se arrastran por la cabecera, se minimizan y se cierran ──
+interface Point { x: number; y: number }
+const WINDOW_WIDTH = 380;
+const clampPoint = (point: Point, width = WINDOW_WIDTH): Point => ({
+  x: Math.round(Math.min(Math.max(8, point.x), window.innerWidth - Math.min(width, 160))),
+  y: Math.round(Math.min(Math.max(8, point.y), window.innerHeight - 52)),
+});
+
+function useDrag(position: Point, onMove: (point: Point) => void) {
+  const offset = useRef<Point | null>(null);
+  return {
+    onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+      if ((event.target as HTMLElement).closest("button, a, input, select, textarea")) return;
+      offset.current = { x: event.clientX - position.x, y: event.clientY - position.y };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    onPointerMove: (event: React.PointerEvent<HTMLElement>) => {
+      if (offset.current) onMove(clampPoint({ x: event.clientX - offset.current.x, y: event.clientY - offset.current.y }));
+    },
+    onPointerUp: () => { offset.current = null; },
+  };
+}
+
+function FloatingWindow({ title, kicker, position, onMove, onClose, onBack, children, className = "" }: {
+  title: string; kicker?: string; position: Point; onMove: (point: Point) => void; onClose: () => void; onBack?: () => void; children: ReactNode; className?: string;
+}) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const drag = useDrag(position, onMove);
+  return (
+    <section className={`fx-window ${collapsed ? "is-collapsed" : ""} ${dragging ? "is-dragging" : ""} ${className}`} style={{ left: position.x, top: position.y, ["--y" as string]: `${position.y}px` }} role="dialog" aria-label={title}>
+      <header className="fx-window-head"
+        onPointerDown={(event) => { drag.onPointerDown(event); if (!(event.target as HTMLElement).closest("button, a, input, select, textarea")) setDragging(true); }}
+        onPointerMove={drag.onPointerMove}
+        onPointerUp={() => { drag.onPointerUp(); setDragging(false); }}>
+        {onBack && <button className="fx-head-btn" onClick={onBack} aria-label="Atrás" title="Atrás">←</button>}
+        <div className="fx-window-title">{kicker && <small>{kicker}</small>}<strong>{title || "Sin nombre"}</strong></div>
+        <button className="fx-head-btn" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? "Desplegar" : "Minimizar"} title={collapsed ? "Desplegar" : "Minimizar"}>{collapsed ? "▢" : "–"}</button>
+        <button className="fx-head-btn" onClick={onClose} aria-label="Cerrar" title="Cerrar (Esc)">×</button>
+      </header>
+      {!collapsed && <div className="fx-window-body">{children}</div>}
+    </section>
+  );
+}
+
+/** Coloca la ventana junto al elemento: a su derecha si cabe, si no a su izquierda, y si no en el borde derecho. */
+function placeBeside(rect: Box | null): Point {
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  const windowHeight = Math.min(680, height - 172); // deja libre la barra de abajo
+  if (!rect) return clampPoint({ x: width - WINDOW_WIDTH - 24, y: 80 });
+  let x: number;
+  if (rect.left + rect.width + 16 + WINDOW_WIDTH <= width - 16) x = rect.left + rect.width + 16;
+  else if (rect.left - 16 - WINDOW_WIDTH >= 16) x = rect.left - 16 - WINDOW_WIDTH;
+  else x = width - WINDOW_WIDTH - 24;
+  const y = Math.min(Math.max(rect.top, 72), height - windowHeight - 16);
+  return clampPoint({ x, y });
+}
 
 // ── Puerta: sesión, permisos y carga de lo publicado ──
 export default function Atelier() {
@@ -184,7 +245,13 @@ function Studio({ session, base }: { session: Session; base: Content }) {
   const [formNonce, setFormNonce] = useState(0);
   const [device, setDevice] = useState<Device>("desktop");
   const [editing, setEditing] = useState(true);
-  const [mobileView, setMobileView] = useState<"panel" | "preview">("panel");
+  // Ventanas flotantes: la del elemento (junto a él salvo que la hayas movido), la de contenido y la barra.
+  const [inspector, setInspector] = useState<Point | null>(null);
+  const pinned = useRef(false);
+  const [layers, setLayers] = useState<Point | null>(null);
+  const [toolbar, setToolbar] = useState<Point | null>(null);
+  const toolbarDrag = useRef<Point | null>(null);
+  const [hint, setHint] = useState(true);
   const [path, setPath] = useState("/");
   const [notice, setNotice] = useState<Notice>(null);
   const [menu, setMenu] = useState(false);
@@ -204,8 +271,8 @@ function Studio({ session, base }: { session: Session; base: Content }) {
     if (targetOf(next) !== targetOf(latest.current.selection)) setFormNonce((value) => value + 1);
     latest.current.selection = next;
     setSelection(next);
-    setMobileView("panel");
-    if (!next) return;
+    if (!next) { setInspector(null); pinned.current = false; return; }
+    setInspector((value) => value ?? placeBeside(null));
     if (from === "panel") {
       const { draft: content, path: now } = latest.current;
       const page = pageOf(content, next);
@@ -277,6 +344,16 @@ function Studio({ session, base }: { session: Session; base: Content }) {
         }
         case "sn-move": commit((next) => moveProductBefore(next, message.id, message.before)); break;
         case "sn-history": if (message.action === "undo") undo(); else redo(); break;
+        case "sn-escape": select(null); break;
+        case "sn-rect": {
+          if (pinned.current || message.target !== targetOf(latest.current.selection) || !frame.current) break;
+          // Pasa las coordenadas de dentro de la vista previa a las de la pantalla (el móvil va a escala).
+          const box = frame.current.getBoundingClientRect();
+          const scale = box.width / (frame.current.offsetWidth || box.width) || 1;
+          const { rect } = message;
+          setInspector(placeBeside({ left: box.left + rect.left * scale, top: box.top + rect.top * scale, width: rect.width * scale, height: rect.height * scale }));
+          break;
+        }
         case "sn-files": {
           const target = parseTarget(message.target);
           if (!target) break;
@@ -300,6 +377,7 @@ function Studio({ session, base }: { session: Session; base: Content }) {
   // Atajos: deshacer y rehacer.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !(event.target as HTMLElement).closest?.("input, textarea, select")) { select(null); return; }
       if (!(event.metaKey || event.ctrlKey)) return;
       const key = event.key.toLowerCase();
       if (key === "z" && !event.shiftKey) { event.preventDefault(); undo(); }
@@ -307,7 +385,7 @@ function Studio({ session, base }: { session: Session; base: Content }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [undo, redo]);
+  }, [undo, redo, select]);
 
   const publish = async () => {
     const issues = findIssues(draft);
@@ -346,82 +424,112 @@ function Studio({ session, base }: { session: Session; base: Content }) {
 
   const panelProps = { draft, commit, select, fail, publishedIds, toStore, path };
 
+  const kindLabel: Record<Selection["kind"], string> = { hero: "Portada", category: "Categoría", line: "Colección", product: "Pieza", editorial: "Bloque editorial" };
+  const titleOf = (item: Selection): string => {
+    switch (item.kind) {
+      case "hero": return draft.hero.title;
+      case "category": return draft.categories.find((category) => category.slug === item.slug)?.name ?? "";
+      case "line": return draft.lines.find((line) => line.slug === item.slug)?.name ?? "";
+      case "product": return draft.products.find((product) => product.id === item.id)?.name ?? "";
+      case "editorial": return draft.categories.find((category) => category.slug === item.slug)?.editorials?.[item.index]?.title ?? "";
+    }
+  };
+  const back = (item: Selection) => {
+    if (item.kind === "product") select({ kind: "category", slug: draft.products.find((product) => product.id === item.id)?.category ?? "" });
+    else if (item.kind === "editorial") select({ kind: "category", slug: item.slug });
+    else { select(null); setLayers((value) => value ?? clampPoint({ x: 16, y: 16 })); }
+  };
+  const moveToolbar = {
+    onPointerDown: (event: React.PointerEvent<HTMLDivElement>) => {
+      if ((event.target as HTMLElement).closest("button, a")) return;
+      const box = event.currentTarget.getBoundingClientRect();
+      toolbarDrag.current = { x: event.clientX - box.left, y: event.clientY - box.top };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    onPointerMove: (event: React.PointerEvent<HTMLDivElement>) => {
+      if (toolbarDrag.current) setToolbar(clampPoint({ x: event.clientX - toolbarDrag.current.x, y: event.clientY - toolbarDrag.current.y }, 300));
+    },
+    onPointerUp: () => { toolbarDrag.current = null; },
+  };
+
   return (
-    <div className={`st is-view-${mobileView}`}>
-      <header className="st-bar">
-        <div className="st-brand">
-          <span className="sn-mark" aria-hidden="true" /><strong>Atelier</strong>
-          <span className={`st-pill ${dirty ? "is-dirty" : ""}`}>{dirty ? "Cambios sin publicar" : "Todo publicado"}</span>
-        </div>
-        <div className="st-bar-group">
-          <button className="st-icon" onClick={undo} disabled={!canUndo} title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶</button>
-          <button className="st-icon" onClick={redo} disabled={!canRedo} title="Rehacer (Ctrl+Shift+Z)" aria-label="Rehacer">↷</button>
-        </div>
-        <div className="st-bar-group st-bar-end">
-          <button className="st-btn" onClick={discard} disabled={!dirty}>Descartar</button>
-          <button className="st-btn is-solid" onClick={() => void publish()} disabled={!dirty || notice?.kind === "busy"}>Publicar</button>
-          <div className="st-menu">
-            <button className="st-icon" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Cuenta">⋯</button>
-            {menu && (
-              <div className="st-menu-list" onMouseLeave={() => setMenu(false)}>
-                <span className="muted">{session.user.email}</span>
-                <a href="/" target="_blank" rel="noreferrer">Abrir la tienda publicada</a>
-                <button onClick={() => void changePassword()}>Cambiar contraseña</button>
-                <button onClick={() => void supabase.auth.signOut()}>Cerrar sesión</button>
-              </div>
-            )}
-          </div>
-        </div>
-      </header>
+    <div className="st fx">
+      <PreviewFrame device={device} frame={frame} />
 
-      {showRestored && restored && (
-        <div className="st-banner">
-          Hemos recuperado tu borrador sin publicar{restored.savedAt ? ` del ${new Date(restored.savedAt).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}` : ""}.
-          <button onClick={() => setShowRestored(false)}>Seguir con él</button>
-          <button onClick={() => { reset(clone(published)); setShowRestored(false); }}>Empezar desde lo publicado</button>
+      <div className="fx-toolbar" style={toolbar ? { left: toolbar.x, top: toolbar.y, bottom: "auto", transform: "none" } : undefined} {...moveToolbar} role="toolbar" aria-label="Atelier">
+        <span className="fx-grip" aria-hidden="true" title="Arrastra para mover" />
+        <span className="sn-mark" aria-hidden="true" />
+        <span className={`fx-status ${dirty ? "is-dirty" : ""}`}>{dirty ? "Sin publicar" : "Publicado"}</span>
+        <button className="fx-tool is-icon" onClick={undo} disabled={!canUndo} title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶</button>
+        <button className="fx-tool is-icon" onClick={redo} disabled={!canRedo} title="Rehacer (Ctrl+Shift+Z)" aria-label="Rehacer">↷</button>
+        <span className="fx-sep" />
+        <button className={`fx-tool ${layers ? "is-on" : ""}`} onClick={() => setLayers(layers ? null : clampPoint({ x: 16, y: 16 }))} aria-pressed={Boolean(layers)}>Contenido</button>
+        <div className="fx-seg" role="radiogroup" aria-label="Modo">
+          <button role="radio" aria-checked={editing} className={editing ? "is-on" : ""} onClick={() => setEditing(true)} title="Clic sobre la tienda para editar">Editar</button>
+          <button role="radio" aria-checked={!editing} className={!editing ? "is-on" : ""} onClick={() => setEditing(false)} title="Muévete por la tienda como un cliente">Navegar</button>
         </div>
-      )}
-      {notice && (
-        <div className={`st-notice is-${notice.kind}`} role="status">
-          {notice.kind === "busy" && <span className="spinner" />}
-          <span>{notice.text}</span>
-          {notice.issues && <ul>{notice.issues.slice(0, 6).map((issue, at) => <li key={at}><button onClick={() => select(issue.selection)}>{issue.text}</button></li>)}</ul>}
-          {notice.kind !== "busy" && <button className="st-notice-close" onClick={() => setNotice(null)} aria-label="Cerrar aviso">×</button>}
+        <div className="fx-seg" role="radiogroup" aria-label="Dispositivo">
+          <button role="radio" aria-checked={device === "desktop"} className={device === "desktop" ? "is-on" : ""} onClick={() => setDevice("desktop")}>Ordenador</button>
+          <button role="radio" aria-checked={device === "mobile"} className={device === "mobile" ? "is-on" : ""} onClick={() => setDevice("mobile")}>Móvil</button>
         </div>
-      )}
-
-      <nav className="st-switcher" aria-label="Vista">
-        <button className={mobileView === "panel" ? "is-on" : ""} onClick={() => setMobileView("panel")}>Editar</button>
-        <button className={mobileView === "preview" ? "is-on" : ""} onClick={() => setMobileView("preview")}>Vista previa</button>
-      </nav>
-
-      <div className="st-body">
-        <aside className="st-panel">
-          {current && <button className="st-back" onClick={() => setSelection(null)}>← Todo</button>}
-          {!current && <Overview {...panelProps} />}
-          {current?.kind === "hero" && <HeroForm {...panelProps} />}
-          {current?.kind === "category" && <CategoryForm {...panelProps} slug={current.slug} createProduct={createProduct} />}
-          {current?.kind === "line" && <LineForm {...panelProps} slug={current.slug} />}
-          {current?.kind === "product" && <ProductForm {...panelProps} key={formNonce} id={current.id} onRenamed={(id) => { latest.current.selection = { kind: "product", id }; setSelection({ kind: "product", id }); }} />}
-          {current?.kind === "editorial" && <EditorialForm {...panelProps} slug={current.slug} index={current.index} />}
-        </aside>
-
-        <section className="st-preview" aria-label="Vista previa">
-          <div className="st-preview-bar">
-            <div className="st-segment" role="radiogroup" aria-label="Modo">
-              <button role="radio" aria-checked={editing} className={editing ? "is-on" : ""} onClick={() => setEditing(true)}>Editar</button>
-              <button role="radio" aria-checked={!editing} className={!editing ? "is-on" : ""} onClick={() => setEditing(false)}>Navegar</button>
+        <span className="fx-sep" />
+        <button className="fx-tool" onClick={discard} disabled={!dirty}>Descartar</button>
+        <button className="fx-tool is-solid" onClick={() => void publish()} disabled={!dirty || notice?.kind === "busy"}>Publicar</button>
+        <div className="st-menu">
+          <button className="fx-tool is-icon" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Cuenta">⋯</button>
+          {menu && (
+            <div className="st-menu-list fx-menu" onMouseLeave={() => setMenu(false)}>
+              <span className="muted">{session.user.email}</span>
+              <span className="muted small">Página: {path}</span>
+              <a href="/" target="_blank" rel="noreferrer">Abrir la tienda publicada</a>
+              <button onClick={() => { setToolbar(null); setLayers(null); setMenu(false); }}>Recolocar las ventanas</button>
+              <button onClick={() => void changePassword()}>Cambiar contraseña</button>
+              <button onClick={() => void supabase.auth.signOut()}>Cerrar sesión</button>
             </div>
-            <span className="st-path">{path}</span>
-            <div className="st-segment" role="radiogroup" aria-label="Dispositivo">
-              <button role="radio" aria-checked={device === "desktop"} className={device === "desktop" ? "is-on" : ""} onClick={() => setDevice("desktop")}>Ordenador</button>
-              <button role="radio" aria-checked={device === "mobile"} className={device === "mobile" ? "is-on" : ""} onClick={() => setDevice("mobile")}>Móvil</button>
-            </div>
-          </div>
-          <p className="st-hint">{editing ? "Haz clic en cualquier elemento para editarlo · Arrastra las piezas para ordenarlas · Suelta fotos encima para añadirlas" : "Modo navegar: los clics funcionan como en la tienda"}</p>
-          <PreviewFrame device={device} frame={frame} />
-        </section>
+          )}
+        </div>
       </div>
+
+      <div className="fx-toasts">
+        {showRestored && restored && (
+          <div className="fx-toast is-busy">
+            <span>Hemos recuperado tu borrador sin publicar{restored.savedAt ? ` del ${new Date(restored.savedAt).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}` : ""}.</span>
+            <button onClick={() => setShowRestored(false)}>Seguir con él</button>
+            <button onClick={() => { reset(clone(published)); setShowRestored(false); }}>Empezar desde lo publicado</button>
+          </div>
+        )}
+        {notice && (
+          <div className={`fx-toast is-${notice.kind}`} role="status">
+            {notice.kind === "busy" && <span className="spinner" />}
+            <span>{notice.text}</span>
+            {notice.issues && <ul>{notice.issues.slice(0, 6).map((issue, at) => <li key={at}><button onClick={() => select(issue.selection)}>{issue.text}</button></li>)}</ul>}
+            {notice.kind !== "busy" && <button className="fx-toast-close" onClick={() => setNotice(null)} aria-label="Cerrar aviso">×</button>}
+          </div>
+        )}
+        {hint && editing && !current && !notice && !showRestored && (
+          <div className="fx-toast is-hint">
+            <span>Haz clic en cualquier elemento para editarlo · Arrastra las piezas para ordenarlas · Suelta fotos encima</span>
+            <button className="fx-toast-close" onClick={() => setHint(false)} aria-label="Ocultar ayuda">×</button>
+          </div>
+        )}
+      </div>
+
+      {layers && (
+        <FloatingWindow className="is-layers" title="Contenido de la tienda" position={layers} onMove={setLayers} onClose={() => setLayers(null)}>
+          <Overview {...panelProps} />
+        </FloatingWindow>
+      )}
+
+      {current && inspector && (
+        <FloatingWindow key={`${current.kind}-${formNonce}`} kicker={kindLabel[current.kind]} title={titleOf(current)} position={inspector}
+          onMove={(point) => { pinned.current = true; setInspector(point); }} onClose={() => select(null)} onBack={() => back(current)}>
+          {current.kind === "hero" && <HeroForm {...panelProps} />}
+          {current.kind === "category" && <CategoryForm {...panelProps} slug={current.slug} createProduct={createProduct} />}
+          {current.kind === "line" && <LineForm {...panelProps} slug={current.slug} />}
+          {current.kind === "product" && <ProductForm {...panelProps} key={formNonce} id={current.id} onRenamed={(id) => { latest.current.selection = { kind: "product", id }; setSelection({ kind: "product", id }); }} />}
+          {current.kind === "editorial" && <EditorialForm {...panelProps} slug={current.slug} index={current.index} />}
+        </FloatingWindow>
+      )}
     </div>
   );
 }

@@ -32,7 +32,7 @@ export function NotFound() {
 /** Entrada de la casa: la marca aparece y se retira, una vez por visita. */
 function Intro() {
   const [phase, setPhase] = useState<"on" | "out" | "off">(() => {
-    if (EMBEDDED || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return "off";
+    if (EMBEDDED) return "off";
     try {
       if (sessionStorage.getItem("sn_intro")) return "off";
       sessionStorage.setItem("sn_intro", "1");
