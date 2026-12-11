@@ -205,7 +205,7 @@ export function Collection({ category: categorySlug, line: lineSlug, gender }: {
 
   const list = useMemo(() => {
     const result = products.filter((product) =>
-      (!category || product.category === category.slug) &&
+      (!category || (product.category === category.slug && (!product.line || product.inCategory))) &&
       (!line || product.line === line.slug) &&
       (!genderOnly || matchesGender(product, genderOnly)) &&
       (tab === "todo" || (tab === "novedad" ? product.isNew : matchesGender(product, tab))));

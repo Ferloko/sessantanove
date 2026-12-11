@@ -32,6 +32,8 @@ export interface Product {
   isNew?: boolean;
   /** Ocupa 2×2 en la cuadrícula de su categoría. */
   big?: boolean;
+  /** Una pieza de colección solo sale en su categoría si esto está activado. */
+  inCategory?: boolean;
   description: string;
   details: string[];
   /** Al menos uno. Un color con `images` muestra fotos; sin ellas, la ilustración `art` en ese color. */
@@ -108,6 +110,7 @@ export function normalizeContent(raw: any): Content | null {
       art: (ART_KINDS as readonly string[]).includes(item.art) ? item.art : "bag",
       isNew: Boolean(item.isNew) || undefined,
       big: Boolean(item.big) || undefined,
+      inCategory: Boolean(item.inCategory) || undefined,
       description: text(item.description, 600),
       details: list<string>(item.details, 10, (detail) => text(detail, 120) || null),
       sizes: sizes.length ? sizes : undefined,
