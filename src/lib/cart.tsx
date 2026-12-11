@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { getProduct, type Product } from "../../shared/catalog";
+import { getProduct, priceOf, type Product } from "../../shared/catalog";
 import { useContentVersion } from "./content";
 
 export interface CartLine { id: string; color: string; size?: string; qty: number }
@@ -77,7 +77,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     return {
       entries,
       count: entries.reduce((sum, entry) => sum + entry.qty, 0),
-      total: entries.reduce((sum, entry) => sum + entry.qty * entry.product.price, 0),
+      total: entries.reduce((sum, entry) => sum + entry.qty * priceOf(entry.product, entry.size), 0),
       open, setOpen, add, setQty, remove, clear, wishlist, toggleWish,
     };
   }, [lines, open, add, setQty, remove, clear, wishlist, toggleWish, version]);

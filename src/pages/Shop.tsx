@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "wouter";
 import {
-  categories, formatPrice, getCategory, getColor, getLine, getProduct, hero, lines, matchesGender, products, skuOf,
+  categories, formatPrice, getCategory, getColor, getLine, getProduct, hero, lines, matchesGender, products, skuOf, priceLabel, priceOf,
   type Editorial, type Product,
 } from "../../shared/catalog";
 import { NotFound } from "../App";
@@ -46,7 +46,7 @@ function ProductCell({ product, big = false, delay = 0 }: { product: Product; bi
   const href = `/producto/${product.id}${index > 0 ? `?color=${encodeURIComponent(color.name)}` : ""}`;
   return (
     <article className={`cell ${big ? "cell-big" : ""}`} data-edit={`product:${product.id}`} draggable={EMBEDDED || undefined} data-reveal="" style={{ "--d": delay } as CSSProperties}>
-      <Link href={href} className="cell-link" aria-label={`${product.name}, ${formatPrice(product.price)}`} draggable={false}
+      <Link href={href} className="cell-link" aria-label={`${product.name}, ${priceLabel(product)}`} draggable={false}
         onTouchStart={(event) => { touch.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, swiped: false }; }}
         onTouchEnd={(event) => {
           const start = touch.current;
@@ -62,7 +62,7 @@ function ProductCell({ product, big = false, delay = 0 }: { product: Product; bi
         <div className="cell-info">
           {product.isNew && <span className="cell-flag">Nuevo</span>}
           <span className="cell-name">{product.name}</span>
-          <span className="cell-price">{formatPrice(product.price)}</span>
+          <span className="cell-price">{priceLabel(product)}</span>
         </div>
       </Link>
       {shots > 1 && (
@@ -331,7 +331,7 @@ export function ProductPage({ id }: { id: string }) {
             <div className="pdp-top"><span className="pdp-sku">{skuOf(product)}</span><WishButton product={product} /></div>
             {product.isNew && <span className="cell-flag">Nuevo</span>}
             <h1 className="pdp-name">{product.name}</h1>
-            <p className="pdp-price">{formatPrice(product.price)}</p>
+            <p className="pdp-price">{size ? formatPrice(priceOf(product, size)) : priceLabel(product)}</p>
 
             <div className="pdp-group">
               <div className="pdp-label"><span>Colores</span><span className="muted">{color.name}</span></div>
@@ -346,13 +346,13 @@ export function ProductPage({ id }: { id: string }) {
 
             {product.sizes && (
               <div className="pdp-group">
-                <div className="pdp-label"><span>Talla</span><span className="muted">{size ?? "Elige una talla"}</span></div>
-                <div className="sizes" role="group" aria-label="Talla">
+                <div className="pdp-label"><span>{product.sizePrices ? "Tamaño" : "Talla"}</span><span className="muted">{size ?? "Elige una opción"}</span></div>
+                <div className="sizes" role="group" aria-label="Talla o tamaño">
                   {product.sizes.map((value) => (
                     <button key={value} type="button" className={`size ${size === value ? "is-active" : ""}`} aria-pressed={size === value} onClick={() => { setSize(value); setMissing(false); }}>{value}</button>
                   ))}
                 </div>
-                {missing && <p className="field-error" role="alert">Elige una talla para continuar.</p>}
+                {missing && <p className="field-error" role="alert">Elige una opción para continuar.</p>}
               </div>
             )}
 
