@@ -28,7 +28,7 @@ mueve dinero. Sirve para probar todo el recorrido de compra.
 | --- | --- |
 | `FLEECA_API_KEY` | Clave Bearer del comercio. **Nunca** va en el código ni en el navegador. |
 | `FLEECA_MODE` | `0` sandbox (pruebas), `1` cobro real. |
-| `FLEECA_BASE_URL` | `https://banking-es.gta.world` (servidor español) o `https://banking.gta.world`. |
+| `FLEECA_BASE_URL` | `https://banco-es.gta.world` (servidor español) o `https://banking.gta.world`. |
 | `ORDER_SECRET` | Texto largo y aleatorio con el que se firman los pedidos. |
 | `DISCORD_WEBHOOK_URL` | Opcional. Canal de Discord donde llegan los pedidos. |
 | `SITE_URL` | Opcional. URL pública de la web. |

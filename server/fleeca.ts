@@ -16,7 +16,7 @@ export function fleecaConfig(): FleecaConfig {
   const apiKey = (process.env.FLEECA_API_KEY ?? "").trim();
   return {
     apiKey,
-    baseUrl: (process.env.FLEECA_BASE_URL || "https://banking-es.gta.world").replace(/\/+$/, ""),
+    baseUrl: (process.env.FLEECA_BASE_URL || "https://banco-es.gta.world").replace(/\/+$/, ""),
     live: process.env.FLEECA_MODE === "1",
     demo: !apiKey,
   };
@@ -61,6 +61,9 @@ export async function createPayment(amount: number, description: string, origin:
   return { paymentId: String(paymentId), paymentUrl: String(paymentUrl) };
 }
 
+/** Fleeca recibe el modo como 0/1, pero lo devuelve como "sandbox"/"live". */
+const isLiveMode = (mode: unknown) => mode === "live" || Number(mode) === 1;
+
 export async function getPayment(paymentId: string): Promise<{ status: PaymentStatus; amount: number | null; sandbox: boolean }> {
   const config = fleecaConfig();
   if (paymentId.startsWith(SIM_PREFIX)) {
@@ -74,7 +77,7 @@ export async function getPayment(paymentId: string): Promise<{ status: PaymentSt
   const raw = String(data?.status ?? "");
   const status: PaymentStatus = raw === "payment_successful" ? "paid" : raw === "payment_failed" ? "failed" : "pending";
   const amount = data?.amount == null ? null : Number(data.amount);
-  return { status, amount, sandbox: Number(data?.mode) !== 1 };
+  return { status, amount, sandbox: !isLiveMode(data?.mode) };
 }
 
 export function verifyWebhookSignature(rawBody: string, header: string | null): boolean {
