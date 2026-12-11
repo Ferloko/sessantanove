@@ -37,6 +37,8 @@ export interface Product {
   /** Al menos uno. Un color con `images` muestra fotos; sin ellas, la ilustración `art` en ese color. */
   colors: ProductColor[];
   sizes?: string[];
+  /** Precio propio de cada talla o tamaño; las que no figuren usan `price`. */
+  sizePrices?: Record<string, number>;
 }
 
 /** Bloque editorial 2×2 intercalado en la cuadrícula de una categoría (`position` = tras cuántas piezas). */
@@ -92,8 +94,14 @@ export function normalizeContent(raw: any): Content | null {
     if (!colors.length || !cleanCategories.some((category) => category.slug === item.category)) return null;
     seen.add(id);
     const sizes = [...new Set(list<string>(item.sizes, 20, (size) => text(size, 12) || null))];
+    // Se recorre `sizes` para que el orden de las claves sea estable al comparar lo publicado.
+    const sizePrices = Object.fromEntries(sizes.flatMap((size) => {
+      const value = Math.round(Number(item.sizePrices?.[size]));
+      return value >= 1 && value <= 9_999_999 ? [[size, value]] : [];
+    }));
     return {
       id, name, price, colors,
+      sizePrices: Object.keys(sizePrices).length ? sizePrices : undefined,
       category: item.category,
       line: cleanLines.some((line) => line.slug === item.line) ? item.line : "",
       gender: item.gender === "mujer" || item.gender === "hombre" ? item.gender : "unisex",
@@ -149,6 +157,15 @@ export const getColor = (product: Product, name?: string | null) => product.colo
 export const matchesGender = (product: Product, gender: Gender) => product.gender === gender || product.gender === "unisex";
 /** Referencia tipo «SN0A12» derivada de la posición en el catálogo. */
 export const skuOf = (product: Product) => `SN0A${String(products.indexOf(product) + 1).padStart(2, "0")}`;
+
+export const priceOf = (product: Product, size?: string) => (size && product.sizePrices?.[size]) || product.price;
+/** Precio de escaparate: «Desde $X» cuando los tamaños tienen precios distintos. */
+export function priceLabel(product: Product): string {
+  const all = (product.sizes ?? [""]).map((size) => priceOf(product, size));
+  return new Set(all).size > 1 ? `Desde ${formatPrice(Math.min(...all))}` : formatPrice(all[0] ?? product.price);
+}
+/** «Talla M», pero «100 ml» o «30 cm» tal cual. */
+export const sizeLabel = (size: string) => (/\d\s*(ml|cm|g)$/i.test(size) ? size : `Talla ${size}`);
 
 /** $18.500 — separador de miles con punto, sin decimales. */
 export function formatPrice(amount: number): string {

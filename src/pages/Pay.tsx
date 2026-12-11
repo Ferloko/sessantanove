@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation } from "wouter";
-import { DELIVERY_METHODS, formatPrice, type DeliveryMethod } from "../../shared/catalog";
+import { DELIVERY_METHODS, formatPrice, type DeliveryMethod, priceOf, sizeLabel } from "../../shared/catalog";
 import { ProductPlate } from "../components/ProductArt";
 import { clearPending, loadPending, savePending, useCart } from "../lib/cart";
 
@@ -103,9 +103,9 @@ export function Checkout() {
                 <ProductPlate product={entry.product} color={entry.color} />
                 <div>
                   <span>{entry.product.name}</span>
-                  <span className="muted small">{[entry.color, entry.size && `Talla ${entry.size}`, `Cantidad ${entry.qty}`].filter(Boolean).join(" · ")}</span>
+                  <span className="muted small">{[entry.color, entry.size && sizeLabel(entry.size), `Cantidad ${entry.qty}`].filter(Boolean).join(" · ")}</span>
                 </div>
-                <span>{formatPrice(entry.product.price * entry.qty)}</span>
+                <span>{formatPrice(priceOf(entry.product, entry.size) * entry.qty)}</span>
               </li>
             ))}
           </ul>
@@ -184,7 +184,7 @@ export function PaymentResult() {
           {data.sandbox && <p className="notice">Pago de prueba: no se ha movido dinero real.</p>}
           <ul className="receipt">
             {data.lines.map((line) => (
-              <li key={`${line.id}-${line.color}-${line.size}`}><span>{line.qty} × {line.name} · {[line.color, line.size && `Talla ${line.size}`].filter(Boolean).join(" · ")}</span><span>{formatPrice(line.unit * line.qty)}</span></li>
+              <li key={`${line.id}-${line.color}-${line.size}`}><span>{line.qty} × {line.name} · {[line.color, line.size && sizeLabel(line.size)].filter(Boolean).join(" · ")}</span><span>{formatPrice(line.unit * line.qty)}</span></li>
             ))}
             <li className="receipt-total"><span>Total pagado</span><span>{formatPrice(data.total)}</span></li>
           </ul>

@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { applyContent, DELIVERY_METHODS, fetchPublishedContent, formatPrice, getProduct, type CustomerInput, type DeliveryMethod } from "../shared/catalog.js";
+import { applyContent, DELIVERY_METHODS, fetchPublishedContent, formatPrice, getProduct, priceOf, sizeLabel, type CustomerInput, type DeliveryMethod } from "../shared/catalog.js";
 import { fleecaConfig } from "./fleeca.js";
 
 export interface OrderLine { id: string; name: string; color: string; size?: string; qty: number; unit: number }
@@ -43,7 +43,7 @@ export function priceOrder(rawItems: unknown): { lines: OrderLine[]; total: numb
       size = clean(item?.size, 20);
       if (!product.sizes.includes(size)) throw new OrderError(`Elige talla para ${product.name}.`);
     }
-    return { id: product.id, name: product.name, color, size, qty, unit: product.price };
+    return { id: product.id, name: product.name, color, size, qty, unit: priceOf(product, size) };
   });
   const total = lines.reduce((sum, line) => sum + line.unit * line.qty, 0);
   if (total < 1 || total > 99_999_999) throw new OrderError("El importe del pedido supera el límite de la pasarela.");
@@ -95,7 +95,7 @@ export function describeOrder(order: Pick<Order, "lines" | "total" | "customer" 
   const delivery = DELIVERY_METHODS.find((method) => method.id === order.customer.delivery)?.label ?? order.customer.delivery;
   return [
     `**Pedido ${order.ref}** — ${formatPrice(order.total)}`,
-    ...order.lines.map((line) => `• ${line.qty} × ${line.name} (${[line.color, line.size && `talla ${line.size}`].filter(Boolean).join(", ")}) — ${formatPrice(line.unit * line.qty)}`),
+    ...order.lines.map((line) => `• ${line.qty} × ${line.name} (${[line.color, line.size && sizeLabel(line.size)].filter(Boolean).join(", ")}) — ${formatPrice(line.unit * line.qty)}`),
     `Cliente: ${order.customer.name} · Tel. ${order.customer.phone}`,
     `Entrega: ${delivery}${order.customer.address ? ` — ${order.customer.address}` : ""}`,
     ...(order.customer.notes ? [`Notas: ${order.customer.notes}`] : []),

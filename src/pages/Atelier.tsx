@@ -825,6 +825,18 @@ function ProductForm({ draft, commit, fail, publishedIds, toStore, path, id, onR
           {(product.sizes ?? []).map((size) => <span key={size} className="st-size">{size}<button onClick={() => set((entry) => { entry.sizes = entry.sizes?.filter((value) => value !== size); if (!entry.sizes?.length) delete entry.sizes; })} aria-label={`Quitar talla ${size}`}>×</button></span>)}
           {!product.sizes?.length && <span className="muted small">Sin tallas: talla única.</span>}
         </div>
+        {product.sizes?.map((size) => (
+          <Field key={size} label={`Precio de ${size}`} hint="Vacío: usa el precio general.">
+            <input type="number" min={1} value={product.sizePrices?.[size] ?? ""} onChange={(event) => {
+              const value = Math.round(Number(event.target.value));
+              set((entry) => {
+                const prices = { ...entry.sizePrices };
+                if (value > 0) prices[size] = value; else delete prices[size];
+                entry.sizePrices = prices;
+              }, `size-price-${index}-${size}`);
+            }} />
+          </Field>
+        ))}
         <form className="st-inline" onSubmit={(event) => { event.preventDefault(); addSizes(sizeInput.split(",")); setSizeInput(""); }}>
           <input className="st-size-input" value={sizeInput} placeholder="Añadir talla (p. ej. M o 42)" onChange={(event) => setSizeInput(event.target.value)} />
           <button className="st-btn is-small" disabled={!sizeInput.trim()}>Añadir</button>

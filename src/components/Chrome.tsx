@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { categories, formatPrice, lines, products } from "../../shared/catalog";
+import { categories, formatPrice, lines, products, priceOf, sizeLabel, priceLabel } from "../../shared/catalog";
 import { useCart } from "../lib/cart";
 import { ProductPlate } from "./ProductArt";
 
@@ -68,7 +68,7 @@ function SearchPanel({ open, close }: { open: boolean; close: () => void }) {
             <Link key={product.id} href={`/producto/${product.id}`} onClick={close} className="search-result">
               <ProductPlate product={product} />
               <span>{product.name}</span>
-              <span className="muted">{formatPrice(product.price)}</span>
+              <span className="muted">{priceLabel(product)}</span>
             </Link>
           ))}
         </div>
@@ -98,9 +98,9 @@ function BagPanel() {
                   <div className="bag-line-body">
                     <div className="bag-line-head">
                       <Link href={`/producto/${entry.product.id}`} onClick={close}>{entry.product.name}</Link>
-                      <span>{formatPrice(entry.product.price * entry.qty)}</span>
+                      <span>{formatPrice(priceOf(entry.product, entry.size) * entry.qty)}</span>
                     </div>
-                    <p className="muted">{[entry.color, entry.size && `Talla ${entry.size}`].filter(Boolean).join(" · ")}</p>
+                    <p className="muted">{[entry.color, entry.size && sizeLabel(entry.size)].filter(Boolean).join(" · ")}</p>
                     <div className="bag-line-foot">
                       <div className="qty" role="group" aria-label={`Cantidad de ${entry.product.name}`}>
                         <button onClick={() => setQty(entry.key, entry.qty - 1)} aria-label="Quitar uno">−</button>
