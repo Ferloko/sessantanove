@@ -810,6 +810,7 @@ function ProductForm({ draft, commit, fail, publishedIds, toStore, path, id, onR
       <Section title="Dónde aparece">
         <Chips label="Categoría" value={product.category} options={draft.categories.map((category): [string, string] => [category.slug, category.name])} onChange={(value) => set((entry) => { entry.category = value; })} />
         <Chips label="Colección" value={product.line} options={[["", "Ninguna"], ...draft.lines.map((line): [string, string] => [line.slug, line.name])]} onChange={(value) => set((entry) => { entry.line = value; })} />
+        {product.line && <Toggle label="Mostrar también en su categoría" hint="Apagado: la pieza solo aparece en su colección." checked={Boolean(product.inCategory)} onChange={(checked) => set((entry) => { entry.inCategory = checked || undefined; })} />}
         <Chips label="Para" value={product.gender} options={GENDERS} onChange={(value) => set((entry) => { entry.gender = value; })} />
         <Toggle label="Pieza grande (2×2)" hint="Ocupa el espacio de cuatro en la cuadrícula de su categoría." checked={Boolean(product.big)} onChange={(checked) => set((entry) => { entry.big = checked || undefined; })} />
         <Toggle label="Etiqueta «Nuevo»" checked={Boolean(product.isNew)} onChange={(checked) => set((entry) => { entry.isNew = checked || undefined; })} />
