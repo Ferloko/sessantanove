@@ -125,7 +125,7 @@ export function Home() {
             const cover = products.find((product) => product.category === category.slug);
             return (
               <Link key={category.slug} href={`/coleccion/${category.slug}`} className="explore-tile" data-edit={`category:${category.slug}`} data-reveal="" style={{ "--d": position % 4 } as CSSProperties}>
-                {category.image ? <div className="plate"><img src={category.image} alt="" loading="lazy" /></div> : cover && <ProductPlate product={cover} />}
+                {category.image ? <div className="plate"><img src={category.image} alt="" loading="lazy" ref={(img) => { if (img?.complete) img.dataset.loaded = ""; }} onLoad={(event) => { event.currentTarget.dataset.loaded = ""; }} /></div> : cover && <ProductPlate product={cover} />}
                 <span>{category.name}</span>
               </Link>
             );
