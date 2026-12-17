@@ -45,8 +45,20 @@ Prueba primero con `FLEECA_MODE=0` y pasa a `1` cuando todo funcione.
 4. `POST /api/fleeca-webhook` — Fleeca avisa del pago con firma HMAC; queda registrado en Discord aunque el
    cliente cierre el navegador.
 
-No hay base de datos: los pedidos llegan al canal de Discord (pendiente → pagado) con cliente, artículos y
+Por defecto los pedidos llegan al canal de Discord (pendiente → pagado) con cliente, artículos y
 número de pedido `SN-XXXXXXXX`.
+
+## Registro de pedidos y avisos de pago
+
+1. Ejecuta `supabase/orders.sql` en el editor SQL de tu proyecto Supabase.
+2. Configura `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` solo en el servidor. Nunca uses el prefijo VITE_ para la clave de servicio.
+3. Activa `SN_ORDERS_ENABLED=1`, vuelve a desplegar y prueba una compra en sandbox. Comprueba el estado en `sn_orders` y el aviso en Discord.
+
+Con el registro activo, el checkout requiere que se pueda guardar el pedido antes de devolver el enlace. La tabla incluye datos de contacto y entrega. Limita el acceso y define un plazo para borrar pedidos antiguos.
+
+El webhook firmado y la página de resultado consultan Fleeca y comparten una reserva para el aviso de pago. Si Discord falla, una nueva consulta o evento puede reintentarlo. No hay tarea programada. Si el proceso se interrumpe después del envío y antes de guardar la confirmación, el aviso podría repetirse al vencer la reserva de un minuto. Sin registro, los avisos independientes pueden repetirse.
+
+Ejecuta `node --test tests/payments.mjs` para probar las integraciones simuladas.
 
 ## Atelier: editor visual (`/atelier`)
 

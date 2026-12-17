@@ -1,3 +1,4 @@
+import { register } from "../server/ledger.js";
 import { createPayment, fleecaConfig, FleecaError } from "../server/fleeca.js";
 import { json, notifyDiscord, readJson, siteOrigin } from "../server/http.js";
 import { describeOrder, newOrderRef, OrderError, priceOrder, sealOrder, syncCatalog, validateCustomer, type Order } from "../server/orders.js";
@@ -13,6 +14,7 @@ export async function POST(request: Request): Promise<Response> {
     const ref = newOrderRef();
     const { paymentId, paymentUrl } = await createPayment(total, `Sessanta Nove · Pedido ${ref}`, siteOrigin(request));
     const order: Order = { ref, paymentId, total, lines, customer, createdAt: Date.now() };
+    await register(order);
     await notifyDiscord(`🕓 Pago iniciado (pendiente)\n${describeOrder(order)}\nPago Fleeca: \`${paymentId}\``);
     return json({ ref, total, paymentId, paymentUrl, order: sealOrder(order), demo: fleecaConfig().demo });
   } catch (error) {

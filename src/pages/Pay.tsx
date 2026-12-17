@@ -44,6 +44,7 @@ export function Checkout() {
         items: entries.map(({ id, color, size, qty }) => ({ id, color, size, qty })),
         customer: { name: form.get("name"), phone: form.get("phone"), delivery, address: form.get("address"), notes: form.get("notes") },
       });
+      try { sessionStorage.removeItem(RECEIPT_KEY); } catch { /* almacenamiento bloqueado */ }
       savePending({ ref: result.ref, total: result.total, paymentId: result.paymentId, order: result.order });
       window.location.assign(result.paymentUrl);
     } catch (problem) {
@@ -138,19 +139,19 @@ export function PaymentResult() {
 
   const check = useCallback(async () => {
     window.clearTimeout(timer.current);
+    const returned = new URLSearchParams(window.location.search).get("payment_id");
     const pending = loadPending();
     if (!pending) {
-      let receipt: StatusResponse | null = null;
+      let receipt: (StatusResponse & { paymentId: string }) | null = null;
       try { receipt = JSON.parse(sessionStorage.getItem(RECEIPT_KEY) ?? "null"); } catch { /* noop */ }
-      setState(receipt ? { phase: "paid", data: receipt } : { phase: "missing" });
+      setState(receipt && receipt.paymentId && (!returned || returned === receipt.paymentId) ? { phase: "paid", data: receipt } : { phase: "missing" });
       return;
     }
-    const returned = new URLSearchParams(window.location.search).get("payment_id");
     if (returned && returned !== pending.paymentId) { setState({ phase: "missing" }); return; }
     try {
       const data = await post<StatusResponse>("/api/order-status", { order: pending.order, announce: true });
       if (data.status === "paid") {
-        try { sessionStorage.setItem(RECEIPT_KEY, JSON.stringify(data)); } catch { /* noop */ }
+        try { sessionStorage.setItem(RECEIPT_KEY, JSON.stringify({ ...data, paymentId: pending.paymentId })); } catch { /* noop */ }
         clearPending();
         clear();
         setState({ phase: "paid", data });

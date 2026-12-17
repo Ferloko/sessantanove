@@ -16,17 +16,20 @@ export function siteOrigin(request: Request): string {
 }
 
 /** Aviso a Discord (opcional). Nunca rompe el flujo de compra si falla. */
-export async function notifyDiscord(content: string): Promise<void> {
+export async function notifyDiscord(content: string): Promise<boolean> {
   const url = (process.env.DISCORD_WEBHOOK_URL ?? "").trim();
-  if (!url) return;
+  if (!url) return false;
   try {
-    await fetch(url, {
+    const result = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ username: "Sessanta Nove · Boutique", content: content.slice(0, 1900), allowed_mentions: { parse: [] } }),
       signal: AbortSignal.timeout(6000),
     });
-  } catch (error) {
-    console.error("Discord", error);
+    if (!result.ok) console.error("Discord HTTP", result.status);
+    return result.ok;
+  } catch {
+    console.error("Discord no disponible");
+    return false;
   }
 }
