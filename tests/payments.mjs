@@ -2,7 +2,7 @@ import { createServer } from "vite";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const server = await createServer({ configFile:false, server:{ middlewareMode:true, hmr:false } });
+const server = await createServer({ configFile:false, optimizeDeps:{noDiscovery:true}, server:{ middlewareMode:true, hmr:false } });
 const { confirm } = await server.ssrLoadModule("/server/ledger.ts");
 const original = global.fetch;
 Object.assign(process.env, {
