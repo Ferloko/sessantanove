@@ -28,7 +28,16 @@ type Extra = Partial<Pick<Product, "isNew" | "big" | "sizes" | "sizePrices">>;
 const item = (
   category: string, id: string, name: string, gender: Gender, price: number, art: ArtKind,
   colors: ProductColor[], description: string, details: string[], extra: Extra = {},
-): Product => ({ id, name, category, line: "", gender, price, art, colors, description, details, ...extra });
+): Product => ({
+  id, name, category, line: "", gender, price, art, description, details, ...extra,
+  // Las fotos iniciales también se ven mientras se carga el catálogo del Atelier.
+  colors: colors.map((color) => ({
+    ...color,
+    images: [id === "prima-dell-alba"
+      ? "https://qhxguoirfnyylqyiyqja.supabase.co/storage/v1/object/public/sn-images/1797055967119-vu7aoq.png"
+      : `/catalogo/${id}/${color.name.toLowerCase().replaceAll(" ", "-")}.webp`],
+  })),
+});
 
 const categories: Category[] = [
   { slug: "bolsos-mujer", name: "Bolsos de mujer" },

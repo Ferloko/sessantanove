@@ -682,3 +682,30 @@ img, svg { display: block; max-width: 100%; }
   .line-cta .btn { width: 100%; }
 }
 
+
+/* Contraste sobre la fotografía, sin oscurecer las ilustraciones del catálogo. */
+.cell-photo .cell-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgb(18 10 4 / 80%), transparent max(38%, 118px));
+  pointer-events: none;
+}
+.cell-photo .cell-info, .cell-photo .cell-dots { z-index: 1; }
+.cell-photo .cell-info, .cell-photo .cell-flag, .cell-photo .cell-price,
+.cell-photo .wish { color: white; text-shadow: 0 1px 4px #281507; }
+.cell-photo .wish svg { filter: drop-shadow(0 1px 2px #321c09); }
+.cell-photo .dot span { outline: 1px solid rgb(255 255 255 / 85%); }
+.cell-photo .dot.is-active span { outline-offset: 2px; }
+.cell-photo .dot.is-active { border-color: transparent; }
+@media (min-width: 761px) {
+  .pdp-media .plate:has(img[src^="/catalogo/"]) { aspect-ratio: 4 / 5; min-height: 0; height: auto; }
+}
+.cell-photo .cell-link > .cell-flag {
+  position: absolute;
+  top: 32px;
+  left: 14px;
+  z-index: 1;
+  text-shadow: 0 1px 3px #321c09, 0 0 10px #321c09;
+}
+.cell-photo:not(:has(.cell-dots)) .cell-info { right: 14px; }

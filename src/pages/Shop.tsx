@@ -45,7 +45,7 @@ function ProductCell({ product, big = false, delay = 0 }: { product: Product; bi
   const go = (delta: number) => setShot((Math.min(shot, shots - 1) + delta + shots) % shots);
   const href = `/producto/${product.id}${index > 0 ? `?color=${encodeURIComponent(color.name)}` : ""}`;
   return (
-    <article className={`cell ${big ? "cell-big" : ""}`} data-edit={`product:${product.id}`} draggable={EMBEDDED || undefined} data-reveal="" style={{ "--d": delay } as CSSProperties}>
+    <article className={`cell ${big ? "cell-big" : ""} ${color.images?.length ? "cell-photo" : ""}`} data-edit={`product:${product.id}`} draggable={EMBEDDED || undefined} data-reveal="" style={{ "--d": delay } as CSSProperties}>
       <Link href={href} className="cell-link" aria-label={`${product.name}, ${priceLabel(product)}`} draggable={false}
         onTouchStart={(event) => { touch.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, swiped: false }; }}
         onTouchEnd={(event) => {
@@ -59,8 +59,9 @@ function ProductCell({ product, big = false, delay = 0 }: { product: Product; bi
         <div className="cell-track" style={{ transform: `translate3d(${-current * 100}%, 0, 0)` }}>
           {Array.from({ length: shots }, (_, at) => <ProductPlate key={`${color.name}-${at}`} product={product} color={color.name} shot={at} />)}
         </div>
+        {product.isNew && color.images?.length ? <span className="cell-flag">Nuevo</span> : null}
         <div className="cell-info">
-          {product.isNew && <span className="cell-flag">Nuevo</span>}
+          {product.isNew && !color.images?.length && <span className="cell-flag">Nuevo</span>}
           <span className="cell-name">{product.name}</span>
           <span className="cell-price">{priceLabel(product)}</span>
         </div>
@@ -303,7 +304,7 @@ export function ProductPage({ id }: { id: string }) {
 
   const category = getCategory(product.category);
   const color = getColor(product, colorName);
-  const shots = Math.max(color.images?.length ?? 0, 2); // sin fotos: vista general + detalle
+  const shots = color.images?.length || 2; // sin fotos: vista general + detalle
   const related = products.filter((item) => item.category === product.category && item.id !== product.id);
   const more = [...related, ...products.filter((item) => item.line === product.line && item.id !== product.id && !related.includes(item))].slice(0, 4);
 
