@@ -31,12 +31,13 @@ const item = (
 ): Product => ({
   id, name, category, line: "", gender, price, art, description, details, ...extra,
   // Las fotos iniciales también se ven mientras se carga el catálogo del Atelier.
-  colors: colors.map((color) => ({
-    ...color,
-    images: [id === "prima-dell-alba"
-      ? "https://qhxguoirfnyylqyiyqja.supabase.co/storage/v1/object/public/sn-images/1797055967119-vu7aoq.png"
-      : `/catalogo/${id}/${color.name.toLowerCase().replaceAll(" ", "-")}.webp`],
-  })),
+  colors: colors.map((color) => {
+    const path = `/catalogo/${id}/${color.name.toLowerCase().replaceAll(" ", "-")}`;
+    const images = [path + ".webp"];
+    if (category === "panuelos") images.push(path + "-pliegue.webp");
+    if (id === "prima-dell-alba") images.push("https://qhxguoirfnyylqyiyqja.supabase.co/storage/v1/object/public/sn-images/1797055967119-vu7aoq.png");
+    return { ...color, images };
+  }),
 });
 
 const categories: Category[] = [

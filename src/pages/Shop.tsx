@@ -42,10 +42,11 @@ function ProductCell({ product, big = false, delay = 0 }: { product: Product; bi
   // Con fotos, una vista por foto; sin fotos, la ilustración completa y un detalle ampliado.
   const shots = color.images?.length ? color.images.length : 2;
   const current = Math.min(shot, shots - 1);
+  const studio = color.images?.[0]?.startsWith("/catalogo/");
   const go = (delta: number) => setShot((Math.min(shot, shots - 1) + delta + shots) % shots);
   const href = `/producto/${product.id}${index > 0 ? `?color=${encodeURIComponent(color.name)}` : ""}`;
   return (
-    <article className={`cell ${big ? "cell-big" : ""} ${color.images?.length ? "cell-photo" : ""}`} data-edit={`product:${product.id}`} draggable={EMBEDDED || undefined} data-reveal="" style={{ "--d": delay } as CSSProperties}>
+    <article className={`cell ${big ? "cell-big" : ""} ${studio ? "cell-studio" : color.images?.length ? "cell-photo" : ""}`} data-edit={`product:${product.id}`} draggable={EMBEDDED || undefined} data-reveal="" style={{ "--d": delay } as CSSProperties}>
       <Link href={href} className="cell-link" aria-label={`${product.name}, ${priceLabel(product)}`} draggable={false}
         onTouchStart={(event) => { touch.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, swiped: false }; }}
         onTouchEnd={(event) => {
@@ -323,8 +324,8 @@ export function ProductPage({ id }: { id: string }) {
   return (
     <main>
       <div className="pdp">
-        <div className="pdp-media">
-          {Array.from({ length: shots }, (_, shot) => <ProductPlate key={`${color.name}-${shot}`} product={product} color={color.name} shot={shot} />)}
+        <div className="pdp-media" key={color.name}>
+          {Array.from({ length: shots }, (_, shot) => <ProductPlate key={`${color.name}-${shot}`} product={product} color={color.name} shot={shot} zoomable />)}
         </div>
 
         <aside className="pdp-side">

@@ -698,9 +698,7 @@ img, svg { display: block; max-width: 100%; }
 .cell-photo .dot span { outline: 1px solid rgb(255 255 255 / 85%); }
 .cell-photo .dot.is-active span { outline-offset: 2px; }
 .cell-photo .dot.is-active { border-color: transparent; }
-@media (min-width: 761px) {
-  .pdp-media .plate:has(img[src^="/catalogo/"]) { aspect-ratio: 4 / 5; min-height: 0; height: auto; }
-}
+
 .cell-photo .cell-link > .cell-flag {
   position: absolute;
   top: 32px;
@@ -709,3 +707,92 @@ img, svg { display: block; max-width: 100%; }
   text-shadow: 0 1px 3px #321c09, 0 0 10px #321c09;
 }
 .cell-photo:not(:has(.cell-dots)) .cell-info { right: 14px; }
+
+/* Estudio de la Maison. La luz y el encuadre dependen de la familia de piezas. */
+.plate-studio {
+  --scale: 71%;
+  background: linear-gradient(150deg, #e7e5e1, #f6f5f2 86%);
+}
+.plate-studio[data-family="bolsos-hombre"] { background: linear-gradient(160deg, #e5e6e7, #f6f6f6); }
+.plate-studio[data-family="panuelos"] { --scale: 77%; background: #f2f1ef; }
+.plate-studio[data-family="perfumes"] { --scale: 68%; background: linear-gradient(#ebebec, #fafafa); }
+.plate-studio[data-family="joyeria"] { --scale: 70%; background: #f5f5f5; }
+.plate-studio[data-family="cuidado"] { --scale: 64%; background: linear-gradient(135deg, #eeeae6, #faf8f6); }
+.plate-studio[data-family="formales"] { --scale: 64%; background: #efefee; }
+.plate-studio:is([data-art="wallet"], [data-art="cardholder"]) { --scale: 60%; }
+.plate-studio[data-art="earrings"] { --scale: 53%; }
+.plate-studio img {
+  object-fit: contain;
+  inset: 0;
+  margin: auto;
+  width: var(--scale);
+  height: var(--scale);
+  filter: drop-shadow(1px 3px 3px rgb(27 21 15 / 12%));
+}
+.st-mini img[src^="/catalogo/"] { object-fit: contain; padding: 3px; }
+.cell-studio {
+  --caption: 78px;
+  aspect-ratio: auto;
+  min-width: 0;
+  border: .5px solid white;
+}
+.cell-studio::before { content: ""; display: block; aspect-ratio: 1; margin-bottom: var(--caption); }
+.cell-studio .cell-track { bottom: var(--caption); }
+.cell-studio .cell-info { top: calc(100% - var(--caption) + 11px); right: 14px; bottom: auto; }
+.cell-studio .cell-flag { position: absolute; top: 16px; left: 14px; font-size: 11px; }
+.cell-studio .wish { top: 3px; }
+.cell-studio .cell-dots { top: auto; bottom: 9px; right: 10px; flex-direction: row; }
+.cell-studio .dot { border: 0; height: 24px; width: 24px; }
+.cell-studio .dot.is-active span { outline: 1px solid currentColor; outline-offset: 2px; }
+.cell-studio .cell-arrow { top: calc(50% - var(--caption) / 2); }
+.cell-studio .cell-progress { top: auto; bottom: var(--caption); left: 0; right: 0; }
+.cell-studio .cell-progress span { height: 1px; }
+.cell-studio:hover .cell-info { transform: none; }
+.cell-studio .cell-price { font-variant-numeric: tabular-nums; }
+.cell-studio:has(.cell-dots) .cell-name { margin-right: 68px; }
+@media (max-width: 1100px) {
+  .cell-studio .cell-name { font-size: 12px; }
+}
+@media (max-width: 760px) {
+  .cell-studio { --caption: 92px; }
+  .cell-studio .cell-info { right: 9px; }
+  .cell-studio:has(.cell-dots) .cell-name { margin-right: 0; }
+  .cell-studio .cell-flag { top: 9px; left: 10px; font-size: 10px; }
+  .cell-studio .wish { top: -4px; right: -4px; }
+  .cell-studio .cell-dots { right: 6px; bottom: 6px; }
+  .cell-studio .cell-arrow { width: 26px; height: 26px; margin-top: -13px; }
+  .cell-studio .cell-arrow.is-prev { left: 4px; }
+  .cell-studio .cell-arrow.is-next { right: 4px; }
+  .cell-studio .plate-studio { --scale: 66%; }
+}
+.photo-zoom { position: absolute; inset: 0; cursor: zoom-in; }
+.photo-zoom span {
+  position: absolute;
+  bottom: 16px;
+  right: 16px;
+  width: 36px;
+  line-height: 36px;
+  font-size: 20px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 85%);
+}
+.photo-zoom[aria-pressed="true"] { cursor: zoom-out; }
+.photo-zoom img { transform-origin: var(--focus, center); transition-duration: .4s; }
+.photo-zoom[aria-pressed="true"] img { transform: scale(1.85); }
+.photo-switch { display: none; }
+@media (max-width: 760px) {
+  .photo-switch {
+    display: block;
+    position: absolute;
+    bottom: 16px;
+    left: 16px;
+    padding: 0 14px;
+    line-height: 36px;
+    font-size: 12px;
+    background: rgb(255 255 255 / 90%);
+    border-radius: 20px;
+  }
+}
+@media (max-width: 370px) {
+  .cell-studio { --caption: 116px; }
+}

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode, type MouseEvent } from "react";
 import { getColor, type ArtKind, type Product, type ProductColor } from "../../shared/catalog";
 
 const ring = (cx: number, cy: number, outer: number, inner: number) => {
@@ -200,12 +200,53 @@ export function Art({ kind, color, className }: { kind: ArtKind; color?: Product
 }
 
 /** Lámina de producto: foto si el color la tiene; si no, la ilustración en ese color. `shot` elige la foto o el encuadre. */
-export function ProductPlate({ product, color, shot = 0, className = "" }: { product: Product; color?: string | null; shot?: number; className?: string }) {
+export function ProductPlate({ product, color, shot = 0, zoomable = false, className = "" }: { product: Product; color?: string | null; shot?: number; zoomable?: boolean; className?: string }) {
   const chosen = getColor(product, color);
   const image = chosen.images?.[shot];
+  const studio = image?.startsWith("/catalogo/");
+  const count = chosen.images?.length ?? 0;
+  const folded = image?.endsWith("-pliegue.webp");
+  const alt = [product.name, chosen.name, folded && "vista anudada"].filter(Boolean).join(", ");
   return (
-    <div className={`plate ${!image && shot > 0 ? "plate-detail" : ""} ${className}`}>
-      {image ? <img src={image} alt={`${product.name}, ${chosen.name}`} loading="lazy" onLoad={(event) => { event.currentTarget.dataset.loaded = ""; }} /> : <Art kind={product.art} color={chosen} className="plate-art" />}
+    <div className={`plate ${studio ? "plate-studio" : ""} ${!image && shot > 0 ? "plate-detail" : ""} ${className}`} data-family={product.category} data-art={product.art}>
+      {image
+        ? <PlatePhoto key={image} src={image} alt={alt} zoomable={zoomable && !!studio} />
+        : <Art kind={product.art} color={chosen} className="plate-art" />}
+      {zoomable && count > 1 && (
+        <button type="button" className="photo-switch" aria-label={`Imagen ${shot + 1} de ${count}. Ver siguiente`}
+          onClick={(event) => {
+            const gallery = event.currentTarget.closest(".pdp-media");
+            if (!gallery) return;
+            const next = (shot + 1) % count;
+            gallery.scrollTo({ left: next * gallery.clientWidth, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+          }}>
+          {shot + 1} / {count}  →
+        </button>
+      )}
     </div>
+  );
+}
+
+function PlatePhoto({ src, alt, zoomable }: { src: string; alt: string; zoomable: boolean }) {
+  const [zoom, setZoom] = useState(false);
+  const photo = <img src={src} alt={alt} draggable={false} loading="lazy" onLoad={(event) => { event.currentTarget.dataset.loaded = ""; }} />;
+  if (!zoomable) return photo;
+
+  function focusPoint(event: MouseEvent<HTMLButtonElement>) {
+    const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+    const x = (event.clientX - left) / width;
+    const y = (event.clientY - top) / height;
+    event.currentTarget.style.setProperty("--focus", event.type === "click" && (event.detail === 0 || event.target instanceof HTMLSpanElement)
+      ? "50% 50%" : `${x * 100}% ${y * 100}%`);
+  }
+
+  return (
+    <button type="button" className="photo-zoom" aria-label={`Ampliar ${alt}`} aria-pressed={zoom}
+      onClick={(event) => { if (!zoom) focusPoint(event); setZoom(!zoom); }}
+      onMouseMove={zoom ? focusPoint : undefined}
+      onKeyDown={(event) => { if (event.key === "Escape") setZoom(false); }}>
+      {photo}
+      <span aria-hidden="true">{zoom ? "−" : "+"}</span>
+    </button>
   );
 }
