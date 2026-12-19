@@ -213,7 +213,7 @@ function Login() {
   return (
     <main className="at-login">
       <form onSubmit={submit}>
-        <span className="sn-mark is-serif" aria-hidden="true" />
+        <span className="sn-mark" aria-hidden="true" />
         <h1>Atelier</h1>
         <p className="muted">Editor de Sessanta Nove</p>
         <Field label="Correo"><input name="email" type="email" required autoComplete="email" /></Field>
@@ -789,7 +789,7 @@ function ProductForm({ draft, commit, fail, publishedIds, toStore, path, id, onR
           <span className="st-label">Añadir otro color</span>
           <div className="st-swatches">
             {PALETTE.filter((entry) => !usedNames.has(entry.name)).map((entry) => (
-              <button key={entry.name} type="button" title={entry.name} aria-label={`Añadir ${entry.name}`} className={entry.monogram ? "is-mono" : ""} style={{ background: entry.hex }}
+              <button key={entry.name} type="button" title={entry.name} aria-label={`Añadir ${entry.name}`} className={entry.monogram ? "is-mono" : ""} style={{ backgroundColor: entry.hex }}
                 onClick={() => { set((item) => { item.colors.push({ ...entry }); }); setActive(product.colors.length); }} />
             ))}
             <button type="button" className="st-swatch-custom" onClick={() => { set((item) => { item.colors.push({ name: `Color ${item.colors.length + 1}`, hex: "#c9ab72" }); }); setActive(product.colors.length); }}>+ Otro</button>

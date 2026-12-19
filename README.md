@@ -103,9 +103,10 @@ Los archivos del logo están en [`public/brand/`](public/brand) en WebP con fond
 
 | Archivo | Uso |
 | --- | --- |
-| `sn-logo-black/white/gold.webp` | Logo SN geométrico (marca pequeña, estampado Monogramma) |
-| `sn-logo-serif-black/white/gold.webp` | Logo SN con serifa (introducción, pie, Atelier) |
-| `sn-logo-mask.webp`, `sn-logo-serif-mask.webp` | Versiones ligeras que la web usa como máscara (el color lo pone el CSS) |
+| `sn-logo-black/white/gold.webp` | Motivo geométrico del estampado Monogramma |
+| `sn-logo-serif-black/white/gold.webp` | Logotipo de la casa con serifa, también en productos e iconos |
+| `sn-logo-mask.webp`, `sn-logo-serif-mask.webp` | Máscaras del motivo geométrico y del logotipo con serifa, respectivamente |
+| `monogramma.webp`, `/monogram.svg` | Estampado de cuatro motivos para ilustraciones, muestras y fondos |
 | `sn-icon-512.png`, `favicon.png`, `apple-touch-icon.png` | Icono dorado sobre negro |
 
 ## Despliegue
