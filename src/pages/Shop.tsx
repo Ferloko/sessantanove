@@ -36,6 +36,7 @@ const Chevron = ({ flip = false }: { flip?: boolean }) => (
 function ProductCell({ product, big = false, delay = 0 }: { product: Product; big?: boolean; delay?: number }) {
   const [chosen, setIndex] = useState(0);
   const [shot, setShot] = useState(0);
+  const [browse, setBrowse] = useState(false);
   const touch = useRef<{ x: number; y: number; swiped: boolean } | null>(null);
   const index = chosen < product.colors.length ? chosen : 0;
   const color = product.colors[index];
@@ -46,7 +47,8 @@ function ProductCell({ product, big = false, delay = 0 }: { product: Product; bi
   const go = (delta: number) => setShot((Math.min(shot, shots - 1) + delta + shots) % shots);
   const href = `/producto/${product.id}${index > 0 ? `?color=${encodeURIComponent(color.name)}` : ""}`;
   return (
-    <article className={`cell ${big ? "cell-big" : ""} ${studio ? "cell-studio" : color.images?.length ? "cell-photo" : ""}`} data-edit={`product:${product.id}`} draggable={EMBEDDED || undefined} data-reveal="" style={{ "--d": delay } as CSSProperties}>
+    <article className={`cell ${big ? "cell-big" : ""} ${studio ? "cell-studio" : color.images?.length ? "cell-photo" : ""}`} data-edit={`product:${product.id}`} draggable={EMBEDDED || undefined} data-reveal="" style={{ "--d": delay } as CSSProperties}
+      onPointerEnter={() => setBrowse(true)} onFocus={() => setBrowse(true)}>
       <Link href={href} className="cell-link" aria-label={`${product.name}, ${priceLabel(product)}`} draggable={false}
         onTouchStart={(event) => { touch.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, swiped: false }; }}
         onTouchEnd={(event) => {
@@ -58,7 +60,8 @@ function ProductCell({ product, big = false, delay = 0 }: { product: Product; bi
         }}
         onClick={(event) => { if (touch.current?.swiped) { event.preventDefault(); touch.current = null; } }}>
         <div className="cell-track" style={{ transform: `translate3d(${-current * 100}%, 0, 0)` }}>
-          {Array.from({ length: shots }, (_, at) => <ProductPlate key={`${color.name}-${at}`} product={product} color={color.name} shot={at} />)}
+          {/* Las otras vistas se cargan al explorar la pieza, sin duplicar la descarga inicial. */}
+          {Array.from({ length: browse || current > 0 ? shots : 1 }, (_, at) => <ProductPlate key={`${color.name}-${at}`} product={product} color={color.name} shot={at} />)}
         </div>
         {product.isNew && color.images?.length ? <span className="cell-flag">Nuevo</span> : null}
         <div className="cell-info">

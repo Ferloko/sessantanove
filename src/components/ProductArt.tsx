@@ -205,22 +205,35 @@ export function ProductPlate({ product, color, shot = 0, zoomable = false, class
   const image = chosen.images?.[shot];
   const studio = image?.startsWith("/catalogo/");
   const count = chosen.images?.length ?? 0;
-  const folded = image?.endsWith("-pliegue.webp");
-  const alt = [product.name, chosen.name, folded && "vista anudada"].filter(Boolean).join(", ");
+  const angled = image?.endsWith("-angulo.webp");
+  const detail = ["joyeria", "formales", "panuelos"].includes(product.category);
+  const view = angled ? (detail ? "detalle en ángulo" : "vista de tres cuartos")
+    : image?.endsWith("-pliegue.webp") ? "vista anudada" : "";
+  const alt = [product.name, chosen.name, view].filter(Boolean).join(", ");
+  const next = (shot + 1) % (count || 1);
   return (
-    <div className={`plate ${studio ? "plate-studio" : ""} ${!image && shot > 0 ? "plate-detail" : ""} ${className}`} data-family={product.category} data-art={product.art}>
+    <div className={`plate ${studio ? "plate-studio" : ""} ${!image && shot > 0 ? "plate-detail" : ""} ${className}`} data-family={product.category} data-art={product.art} data-angle={angled || undefined}>
       {image
         ? <PlatePhoto key={image} src={image} alt={alt} zoomable={zoomable && !!studio} />
         : <Art kind={product.art} color={chosen} className="plate-art" />}
       {zoomable && count > 1 && (
-        <button type="button" className="photo-switch" aria-label={`Imagen ${shot + 1} de ${count}. Ver siguiente`}
+        <button type="button" className="photo-switch" aria-label={`Imagen ${shot + 1} de ${count}. Ver imagen ${next + 1}`}
           onClick={(event) => {
             const gallery = event.currentTarget.closest(".pdp-media");
-            if (!gallery) return;
-            const next = (shot + 1) % count;
-            gallery.scrollTo({ left: next * gallery.clientWidth, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+            const target = gallery?.children[next];
+            if (!target) return;
+            const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+            if (gallery.scrollWidth > gallery.clientWidth) {
+              gallery.scrollTo({ left: next * gallery.clientWidth, behavior });
+            } else {
+              target.scrollIntoView({ block: "start", behavior });
+            }
+            target.querySelector<HTMLButtonElement>(".photo-switch")?.focus({ preventScroll: true });
           }}>
-          {shot + 1} / {count}  →
+          {shot + 1} / {count}
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+            <path d="M2 8h12m-5-5 5 5-5 5" />
+          </svg>
         </button>
       )}
     </div>

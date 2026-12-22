@@ -777,19 +777,33 @@ img, svg { display: block; max-width: 100%; }
 .photo-zoom[aria-pressed="true"] { cursor: zoom-out; }
 .photo-zoom img { transform-origin: var(--focus, center); transition-duration: .4s; }
 .photo-zoom[aria-pressed="true"] img { transform: scale(1.85); }
-.photo-switch { display: none; }
-@media (max-width: 760px) {
-  .photo-switch {
-    display: block;
-    position: absolute;
-    bottom: 16px;
-    left: 16px;
-    padding: 0 14px;
-    line-height: 36px;
-    font-size: 12px;
-    background: rgb(255 255 255 / 90%);
-    border-radius: 20px;
-  }
+.plate-studio[data-angle][data-family="joyeria"] { --scale: 78%; }
+.plate-studio[data-angle][data-art="earrings"] { --scale: 68%; }
+.plate-studio[data-angle][data-family="formales"] { --scale: 76%; }
+.photo-switch {
+  position: absolute;
+  bottom: 16px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  height: 36px;
+  border-radius: 20px;
+  background: rgb(255 255 255 / 90%);
+  color: var(--ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 761px) {
+  /* Mantiene visible la cabecera al saltar entre fotos de la ficha. */
+  body:has(.pdp-media) .site-header.is-hidden { transform: none; }
+  .pdp-media .plate { scroll-margin-top: -16px; }
+  .photo-switch svg { transform: rotate(90deg); }
+  .plate:last-child .photo-switch svg { transform: rotate(-90deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cell-track, .cell-progress span { transition: none; }
 }
 @media (max-width: 370px) {
   .cell-studio { --caption: 116px; }
