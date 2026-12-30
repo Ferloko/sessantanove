@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { applyContent, currentContent, fetchPublishedContent, type Content } from "../../shared/catalog";
+import { categories, applyContent, currentContent, fetchPublishedContent, type Content } from "../../shared/catalog";
 
 /**
  * Contenido de la tienda en el navegador: arranca con el último contenido publicado que se guardó en
@@ -40,7 +40,15 @@ export function setPublished(content: Content): void {
 
 /** Muestra un borrador en la tienda (solo en este navegador) sin publicarlo. */
 export function previewDraft(draft: Content): void {
-  if (applyContent(draft)) { previewing = true; notify(); }
+  if (!applyContent(draft)) return;
+  // Un bloque oculto no debe cambiar el destino de edición de los que le siguen.
+  for (const category of categories) {
+    const original = draft.categories.find((entry) => entry.slug === category.slug);
+    const indices = original?.editorials?.flatMap((block, at) => block.hidden ? [] : [at]);
+    category.editorials?.forEach((block, at) => { block.draftIndex = indices?.[at]; });
+  }
+  previewing = true;
+  notify();
 }
 export function stopPreview(): void {
   if (!previewing) return;

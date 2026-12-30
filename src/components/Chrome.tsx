@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { categories, formatPrice, lines, products, priceOf, sizeLabel, priceLabel } from "../../shared/catalog";
+import { categories, hero, formatPrice, lines, products, priceOf, sizeLabel, priceLabel } from "../../shared/catalog";
 import { useCart } from "../lib/cart";
 import { ProductPlate } from "./ProductArt";
 
@@ -44,11 +44,8 @@ function SearchPanel({ open, close }: { open: boolean; close: () => void }) {
   const [query, setQuery] = useState("");
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { if (open) { setQuery(""); window.setTimeout(() => input.current?.focus(), 60); } }, [open]);
-  const results = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    if (!term) return [];
-    return products.filter((product) => `${product.name} ${product.category} ${product.line} ${product.description}`.toLowerCase().includes(term)).slice(0, 6);
-  }, [query]);
+  const term = query.trim().toLowerCase();
+  const results = !term ? [] : products.filter((product) => `${product.name} ${product.category} ${product.line} ${product.description}`.toLowerCase().includes(term)).slice(0, 6);
   return (
     <Panel open={open} close={close} side="top" label="Buscar">
       <div className="search">
@@ -132,7 +129,7 @@ export function Header() {
   const [search, setSearch] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [hidden, setHidden] = useState(false);
-  const overHero = location === "/" && !scrolled;
+  const overHero = location === "/" && !hero.hidden && !scrolled;
 
   // Como en las grandes casas: la cabecera se esconde al bajar y reaparece en cuanto se sube.
   useEffect(() => {

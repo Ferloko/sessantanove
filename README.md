@@ -76,6 +76,11 @@ La tienda se edita desde dentro, viendo en todo momento cómo quedará publicada
   entonces se queda ahí), minimízala con – o ciérrala con × o Esc. ← vuelve al elemento superior.
 - La **barra flotante** de abajo (también se puede arrastrar) tiene deshacer/rehacer, «Contenido» (lista de
   categorías, colecciones y buscador de piezas), Editar/Navegar, Ordenador/Móvil, Descartar y Publicar.
+- En **Contenido** elige una pieza, categoría o colección y pulsa **Ocultar** o **Mostrar**. Pulsa
+  **Publicar** para aplicar el cambio. El filtro **Solo piezas ocultas** también encuentra las piezas
+  de grupos ocultos. Al reactivar un grupo se respetan las piezas ocultas individualmente.
+- En **Banner entre las piezas** puedes cambiar u ocultar la panorámica de la categoría o colección.
+  El banner general se edita en **Portada**. Se muestra en Destacados con seis o más piezas.
 - **«+ Nueva pieza»** aparece al final de cada categoría: la pieza se crea, se coloca la primera y el
   cursor queda en su nombre. Su dirección (URL) se genera sola a partir del nombre.
 - **Fotos**: arrástralas a la ventana o **suéltalas directamente sobre una pieza** de la tienda.
@@ -88,6 +93,11 @@ El contenido y las fotos se guardan en el proyecto Supabase «sessanta-nove»
 para autorizar a otra persona, añade su correo ahí desde el editor SQL de Supabase. El servidor lee los
 precios publicados antes de cobrar. Mientras no se publique nada, la tienda muestra el contenido inicial de
 [`shared/seed.ts`](shared/seed.ts).
+
+En proyectos instalados antes de esta versión, ejecuta una vez [visibility.sql](supabase/visibility.sql)
+antes de actualizar el Atelier. El esquema inicial ya incluye estos cambios. La operación `sn_publish`
+guarda la versión completa en la fila privada `atelier` y solo lo visible en `main`, en una sola
+transacción. Las imágenes siguen siendo públicas si se conoce su URL.
 
 ## Animaciones
 

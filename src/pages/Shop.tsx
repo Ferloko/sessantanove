@@ -112,7 +112,7 @@ export function Home() {
 
   return (
     <main>
-      <section className="hero" data-edit="hero">
+      {!hero.hidden && <section className="hero" data-edit="hero">
         <div className="hero-media" data-parallax="">
           {hero.image ? <img className="hero-image" src={hero.image} alt="" /> : <div className="hero-pattern" aria-hidden="true"><div className="monogram" /></div>}
         </div>
@@ -121,9 +121,9 @@ export function Home() {
           <h1 className="hero-title">{hero.title}</h1>
           <Link href={hero.href} className="link-underline">{hero.cta}</Link>
         </div>
-      </section>
+      </section>}
 
-      <section className="explore">
+      {(categories.length > 0 || EMBEDDED) && <section className="explore">
         <h2 className="display" data-reveal="">Explore la selección de creaciones de la Maison</h2>
         <div className="explore-grid">
           {categories.map((category, position) => {
@@ -137,7 +137,7 @@ export function Home() {
           })}
           {EMBEDDED && <button type="button" className="explore-tile add-tile" data-add="category"><span className="plate"><span>+</span></span><span>Nueva categoría</span></button>}
         </div>
-      </section>
+      </section>}
 
       {lines.map((line) => {
         const picks = products.filter((product) => product.line === line.slug).slice(0, 4);
@@ -194,7 +194,36 @@ type Sort = "destacados" | "asc" | "desc";
 const TABS: [Tab, string][] = [["todo", "Todo"], ["novedad", "Novedad"], ["mujer", "Mujer"], ["hombre", "Hombre"]];
 const SORTS: [Sort, string][] = [["destacados", "Destacados"], ["asc", "Precio: de menor a mayor"], ["desc", "Precio: de mayor a menor"]];
 
-/** Página de listado: categoría, colección (línea) o género. Cuadrícula continua de 4 columnas con piezas 2×2. */
+/** Alterna una pieza grande con dos pequeñas, sin alterar el orden del catálogo. */
+function SelectionGrid({ items, reverse = false }: { items: Product[]; reverse?: boolean }) {
+  const rows: ReactNode[] = [];
+  for (let start = 0; start < items.length;) {
+    const left = items.length - start;
+    // Se reservan filas completas para el final en lugar de rellenar huecos con logotipos.
+    const count = left >= 12 || left === 9 ? 9 : left === 11 || left === 6 ? 6
+      : left === 10 || left === 5 ? 5 : Math.min(4, left);
+    const row = items.slice(start, start + count);
+    const flip = reverse !== (rows.length % 2 === 1);
+    if (count === 9 || count === 6) {
+      rows.push(<div className="selection-row" key={row[0].id}>
+        {row.filter((_, i) => i % 3 === 0).map((piece, group) => {
+          const feature = (group % 2 === 1) !== flip ? 2 : 0;
+          return <div className="selection-trio" key={piece.id}>
+            {row.slice(group * 3, group * 3 + 3).map((product, i) =>
+              <ProductCell key={product.id} product={product} big={i === feature} delay={i} />)}
+          </div>;
+        })}
+      </div>);
+    } else {
+      rows.push(<div className={`cells selection-tail count-${count}`} key={row[0].id}>
+        {row.map((product, i) => <ProductCell key={product.id} product={product} big={count === 5 && i === (flip ? 2 : 0)} delay={i % 3} />)}
+      </div>);
+    }
+    start += count;
+  }
+  return <>{rows}</>;
+}
+
 export function Collection({ category: categorySlug, line: lineSlug, gender }: { category?: string; line?: string; gender?: string }) {
   const category = categorySlug ? getCategory(categorySlug) : undefined;
   const line = lineSlug ? getLine(lineSlug) : undefined;
@@ -223,10 +252,26 @@ export function Collection({ category: categorySlug, line: lineSlug, gender }: {
   // Las piezas 2×2 y el bloque editorial solo se usan en la vista por defecto, para no descolocar los filtros.
   const curated = tab === "todo" && sort === "destacados";
   const editorials = (curated && category?.editorials) || [];
-  // Si la última fila de 4 queda incompleta se rellena con celdas de la casa para que no haya huecos.
   const adding = EMBEDDED && Boolean(category);
-  const units = list.reduce((sum, product) => sum + (curated && category && product.big ? 4 : 1), editorials.length * 4 + (adding ? 1 : 0));
-  const fillers = (4 - (units % 4)) % 4;
+  const banner = (category ?? line ?? hero).banner;
+  const split = curated && banner && list.length >= 6
+    ? list.length >= 27 ? 18 : list.length >= 14 ? 9 : list.length === 8 ? 5 : Math.ceil(list.length / 2)
+    : 0;
+  const manual = category && (editorials.length > 0 || list.some((product) => product.big));
+  const grid = (items: Product[], offset: number) => {
+    if (curated && !manual) return <SelectionGrid items={items} reverse={offset > 0} />;
+    const blocks = (position: number) => editorials.map((block, at) =>
+      Math.min(block.position, list.length) === position && <EditorialCell key={at} editorial={block} target={`editorial:${category!.slug}:${block.draftIndex ?? at}`} />);
+    return <div className="cells">
+      {items.map((product, position) => (
+        <Fragment key={product.id}>
+          {blocks(position + offset)}
+          <ProductCell product={product} big={curated && Boolean(category) && product.big} delay={position % 4} />
+        </Fragment>
+      ))}
+      {offset + items.length === list.length && blocks(list.length)}
+    </div>;
+  };
 
   return (
     <main className="listing">
@@ -243,16 +288,15 @@ export function Collection({ category: categorySlug, line: lineSlug, gender }: {
       {list.length === 0 && !adding ? (
         <div className="page page-center"><p className="muted">No hay piezas con este filtro.</p><button className="btn btn-outline" onClick={() => setTab("todo")}>Ver todo</button></div>
       ) : (
-        <div className="cells">
-          {list.map((product, position) => (
-            <Fragment key={product.id}>
-              {editorials.map((block, at) => block.position === position && <EditorialCell key={at} editorial={block} target={`editorial:${category!.slug}:${at}`} />)}
-              <ProductCell product={product} big={curated && Boolean(category) && product.big} delay={position % 4} />
-            </Fragment>
-          ))}
-          {editorials.map((block, at) => block.position >= list.length && <EditorialCell key={at} editorial={block} target={`editorial:${category!.slug}:${at}`} />)}
-          {adding && <button type="button" className="cell cell-add" data-add={`product:${category!.slug}`}><span>+</span>Nueva pieza</button>}
-          {Array.from({ length: fillers }, (_, index) => <div key={`filler-${index}`} className="cell cell-filler" aria-hidden="true"><span className="sn-mark" /></div>)}
+        <div className="selection">
+          {split && banner ? <>
+            {grid(list.slice(0, split), 0)}
+            <div className="collection-banner">
+              <img src={banner.image} alt="" loading="lazy" decoding="async" data-parallax="banner" />
+            </div>
+            {grid(list.slice(split), split)}
+          </> : grid(list, 0)}
+          {adding && <button type="button" className="cell-add" data-add={`product:${category!.slug}`}><span>+</span>Nueva pieza</button>}
         </div>
       )}
 

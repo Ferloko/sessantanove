@@ -22,6 +22,8 @@ export type Gender = "mujer" | "hombre" | "unisex";
 export interface ProductColor { name: string; hex: string; monogram?: boolean; images?: string[] }
 
 export interface Product {
+  hidden?: boolean;
+  catalogNumber?: number;
   id: string;
   name: string;
   category: string;
@@ -44,11 +46,13 @@ export interface Product {
 }
 
 /** Bloque editorial 2×2 intercalado en la cuadrícula de una categoría (`position` = tras cuántas piezas). */
-export interface Editorial { title: string; text?: string; image?: string; background: string; dark?: boolean; position: number }
-export interface Category { slug: string; name: string; image?: string; editorials?: Editorial[] }
+export interface Editorial { draftIndex?: number; hidden?: boolean; title: string; text?: string; image?: string; background: string; dark?: boolean; position: number }
+export interface Banner { image: string; hidden?: boolean }
+interface Section { hidden?: boolean; banner?: Banner }
+export interface Category extends Section { slug: string; name: string; image?: string; editorials?: Editorial[] }
 /** Colección. Cada una tiene su bloque en la portada: hero + 4 piezas + botones Mujer/Hombre. */
-export interface Line { slug: string; name: string; eyebrow: string; title: string; image?: string; background: string }
-export interface Hero { image: string; eyebrow: string; title: string; cta: string; href: string }
+export interface Line extends Section { slug: string; name: string; eyebrow: string; title: string; image?: string; background: string }
+export interface Hero extends Section { image: string; eyebrow: string; title: string; cta: string; href: string }
 export interface Content { hero: Hero; lines: Line[]; categories: Category[]; products: Product[] }
 
 export const CURRENCY = "$";
@@ -67,21 +71,26 @@ const css = (value: unknown, fallback: string) => { const clean = text(value, 30
 const list = <T,>(value: unknown, max: number, map: (item: any) => T | null): T[] =>
   (Array.isArray(value) ? value.slice(0, max).map(map).filter((item): item is T => item !== null) : []);
 
+const section = (item?: Section): Section => ({
+  hidden: Boolean(item?.hidden) || undefined,
+  banner: url(item?.banner?.image) ? { image: url(item?.banner?.image), hidden: Boolean(item?.banner?.hidden) || undefined } : undefined,
+});
+
 /** Valida y limpia contenido externo (Supabase, borradores). Devuelve null si no es utilizable. */
 export function normalizeContent(raw: any): Content | null {
   if (!raw || typeof raw !== "object") return null;
   const cleanLines = list<Line>(raw.lines, 12, (item) => {
     const id = slug(item?.slug); const name = text(item?.name, 40);
-    return id && name ? { slug: id, name, eyebrow: text(item.eyebrow, 60), title: text(item.title, 90) || name, image: url(item.image) || undefined, background: css(item.background, "#1d1512") } : null;
+    return id && name ? { ...section(item), slug: id, name, eyebrow: text(item.eyebrow, 60), title: text(item.title, 90) || name, image: url(item.image) || undefined, background: css(item.background, "#1d1512") } : null;
   });
   const cleanCategories = list<Category>(raw.categories, 16, (item) => {
     const id = slug(item?.slug); const name = text(item?.name, 40);
     if (!id || !name) return null;
     const editorials = list<Editorial>(item.editorials, 6, (block) => {
       const title = text(block?.title, 80);
-      return title ? { title, text: text(block.text, 160) || undefined, image: url(block.image) || undefined, background: css(block.background, "#ece5d8"), dark: Boolean(block.dark) || undefined, position: Math.max(0, Math.min(200, Math.round(Number(block.position)) || 0)) } : null;
+      return title ? { hidden: Boolean(block.hidden) || undefined, title, text: text(block.text, 160) || undefined, image: url(block.image) || undefined, background: css(block.background, "#ece5d8"), dark: Boolean(block.dark) || undefined, position: Math.max(0, Math.min(200, Math.round(Number(block.position)) || 0)) } : null;
     });
-    return { slug: id, name, image: url(item.image) || undefined, editorials: editorials.length ? editorials : undefined };
+    return { ...section(item), slug: id, name, image: url(item.image) || undefined, editorials: editorials.length ? editorials : undefined };
   });
   const seen = new Set<string>();
   const cleanProducts = list<Product>(raw.products, 600, (item) => {
@@ -103,6 +112,8 @@ export function normalizeContent(raw: any): Content | null {
     }));
     return {
       id, name, price, colors,
+      hidden: Boolean(item.hidden) || undefined,
+      catalogNumber: Number.isInteger(item.catalogNumber) && item.catalogNumber > 0 ? item.catalogNumber : undefined,
       sizePrices: Object.keys(sizePrices).length ? sizePrices : undefined,
       category: item.category,
       line: cleanLines.some((line) => line.slug === item.line) ? item.line : "",
@@ -116,18 +127,48 @@ export function normalizeContent(raw: any): Content | null {
       sizes: sizes.length ? sizes : undefined,
     };
   });
-  if (!cleanCategories.length) return null;
+  if (!cleanCategories.length && !(Array.isArray(raw.categories) && !raw.categories.length && Array.isArray(raw.products) && !raw.products.length)) return null;
   const href = text(raw.hero?.href, 200);
   return {
-    hero: { image: url(raw.hero?.image), eyebrow: text(raw.hero?.eyebrow, 60), title: text(raw.hero?.title, 120) || "Sessanta Nove", cta: text(raw.hero?.cta, 60) || "Descubrir la colección", href: href.startsWith("/") ? href : "/coleccion" },
+    hero: { ...section(raw.hero), image: url(raw.hero?.image), eyebrow: text(raw.hero?.eyebrow, 60), title: text(raw.hero?.title, 120) || "Sessanta Nove", cta: text(raw.hero?.cta, 60) || "Descubrir la colección", href: href.startsWith("/") ? href : "/coleccion" },
     lines: cleanLines, categories: cleanCategories, products: cleanProducts,
+  };
+}
+
+export function hiddenParent(content: Content, product: Product) {
+  return content.lines.find((line) => line.slug === product.line && line.hidden)
+    ?? content.categories.find((category) => category.slug === product.category && category.hidden);
+}
+
+const visibleBanner = ({ banner }: Section) => banner?.hidden ? undefined : banner;
+
+/** Nunca se escribe el catálogo completo en la fila pública ni en la caché de la tienda. */
+export function storefront(content: Content): Content {
+  const visibleLines = content.lines.filter((line) => !line.hidden).map((line) => ({ ...line, banner: visibleBanner(line) }));
+  const visibleCategories = content.categories.filter((category) => !category.hidden).map((category) => ({
+    ...category, banner: visibleBanner(category), editorials: category.editorials?.filter((block) => !block.hidden),
+  }));
+  const visibleProducts = content.products.flatMap((product, index) => product.hidden || hiddenParent(content, product)
+    ? [] : [{ ...product, catalogNumber: product.catalogNumber ?? index + 1 }]);
+  const [, route, slug] = content.hero.href.split(/[/?#]/);
+  const hideHero = content.hero.hidden ||
+    (route === "linea" && !visibleLines.some((line) => line.slug === slug)) ||
+    (route === "coleccion" && slug && !visibleCategories.some((category) => category.slug === slug)) ||
+    (route === "producto" && !visibleProducts.some((product) => product.id === slug));
+  const welcome = hideHero
+    ? { hidden: true, image: "", title: "Sessanta Nove", eyebrow: "", cta: "Descubrir la colección", href: "/coleccion" }
+    : content.hero;
+  return {
+    hero: { ...welcome, banner: visibleBanner(content.hero) },
+    lines: visibleLines, categories: visibleCategories, products: visibleProducts,
   };
 }
 
 /** Sustituye el contenido en vivo. Devuelve false si los datos no son válidos (y no cambia nada). */
 export function applyContent(raw: unknown): boolean {
-  const content = normalizeContent(raw);
-  if (!content) return false;
+  const clean = normalizeContent(raw);
+  if (!clean) return false;
+  const content = storefront(clean);
   Object.assign(hero, content.hero);
   lines.splice(0, lines.length, ...content.lines);
   categories.splice(0, categories.length, ...content.categories);
@@ -159,7 +200,7 @@ export const getLine = (slug: string) => lines.find((line) => line.slug === slug
 export const getColor = (product: Product, name?: string | null) => product.colors.find((color) => color.name === name) ?? product.colors[0];
 export const matchesGender = (product: Product, gender: Gender) => product.gender === gender || product.gender === "unisex";
 /** Referencia tipo «SN0A12» derivada de la posición en el catálogo. */
-export const skuOf = (product: Product) => `SN0A${String(products.indexOf(product) + 1).padStart(2, "0")}`;
+export const skuOf = (product: Product) => `SN0A${String(product.catalogNumber ?? products.indexOf(product) + 1).padStart(2, "0")}`;
 
 export const priceOf = (product: Product, size?: string) => (size && product.sizePrices?.[size]) || product.price;
 /** Precio de escaparate: «Desde $X» cuando los tamaños tienen precios distintos. */

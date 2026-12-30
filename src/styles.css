@@ -297,11 +297,11 @@ img, svg { display: block; max-width: 100%; }
 
 /* ── Tienda dentro del Atelier (modo edición) ── */
 .is-editing [data-edit] { cursor: pointer; }
-.is-editing [data-edit]::before { content: ""; position: absolute; inset: 0; z-index: 5; pointer-events: none; box-shadow: inset 0 0 0 2px transparent; transition: box-shadow 0.15s; }
+.is-editing [data-edit]:not(.cell)::before, .is-editing .cell[data-edit]::after { content: ""; position: absolute; inset: 0; z-index: 5; pointer-events: none; box-shadow: inset 0 0 0 2px transparent; transition: box-shadow 0.15s; }
 .is-editing .explore-tile[data-edit] { position: relative; }
-.is-editing [data-edit]:hover::before { box-shadow: inset 0 0 0 2px rgba(201, 171, 114, 0.9); }
-.is-editing [data-edit].is-selected::before { box-shadow: inset 0 0 0 3px #c9ab72, inset 0 0 0 5px rgba(255, 255, 255, 0.8); }
-.is-editing [data-edit].is-drop-target::before { box-shadow: inset 0 0 0 4px #2f7d4b; background: rgba(47, 125, 75, 0.12); }
+.is-editing [data-edit]:not(.cell):hover::before, .is-editing .cell[data-edit]:hover::after { box-shadow: inset 0 0 0 2px rgba(201, 171, 114, 0.9); }
+.is-editing [data-edit]:not(.cell).is-selected::before, .is-editing .cell[data-edit].is-selected::after { box-shadow: inset 0 0 0 3px #c9ab72, inset 0 0 0 5px rgba(255, 255, 255, 0.8); }
+.is-editing [data-edit]:not(.cell).is-drop-target::before, .is-editing .cell[data-edit].is-drop-target::after { box-shadow: inset 0 0 0 4px #2f7d4b; background: rgba(47, 125, 75, 0.12); }
 .is-editing .cell.is-dragging { opacity: 0.35; }
 .cell-add, .add-tile .plate { display: grid; place-items: center; align-content: center; gap: 6px; border: 1px dashed #b6ab97; background: #faf8f4; color: var(--ink-soft); font-size: 14px; transition: background 0.2s, color 0.2s; }
 .cell-add span, .add-tile .plate span { font-size: 40px; font-weight: 200; line-height: 1; }
@@ -808,3 +808,68 @@ img, svg { display: block; max-width: 100%; }
 @media (max-width: 370px) {
   .cell-studio { --caption: 116px; }
 }
+
+/* Portadas de campaña */
+.explore { background: #faf6ef; }
+.explore-grid { column-gap: clamp(8px, .75vw, 16px); row-gap: clamp(20px, 1.7vw, 32px); }
+.explore-tile { gap: 14px; font-size: 14px; }
+.explore-tile .plate { background: #e7dfd4; }
+@media (min-width: 761px) {
+  .explore-grid:has(> :nth-child(7):last-child) > :nth-child(n+5) { position: relative; left: calc(50% + clamp(4px, .375vw, 8px)); }
+}
+
+/* La selección alterna tríos de piezas y fotos a sangre. */
+.selection {
+  --space: clamp(6px, .78vw, 14px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space);
+  padding: var(--space) 0 96px;
+  background: #f7f6f4;
+}
+.selection > :not(.collection-banner) { margin-inline: var(--space); }
+.selection .cells, .selection-row, .selection-trio { gap: var(--space); }
+.selection-row { display: flex; }
+.selection-trio { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.selection-trio .cell-big { grid-row: span 1; }
+.selection .cell { background: white; border: none; min-width: 0; border-radius: clamp(12px, 1.6vw, 28px); }
+.selection .cell-studio { --caption: 86px; }
+.selection .cell-studio .cell-info { left: 12px; right: 12px; top: calc(100% - var(--caption) + 6px); }
+.selection .cell-studio .cell-name { margin: 0; line-height: 1.3; }
+.selection .cell-studio .cell-dots { left: 8px; right: auto; bottom: 5px; }
+.selection .cell-studio .cell-price { font-size: 12px; margin-top: 2px; }
+.selection .cell-studio .plate-studio { background: #fff; }
+.selection .cell-studio .cell-progress { left: 12%; right: 12%; }
+.selection .cell-studio .cell-flag { left: 12px; }
+.selection .cell-studio:hover .cell-info { transform: none; }
+.selection .count-3 { grid-template-columns: repeat(3, 1fr); }
+.selection .count-5 { grid-template-columns: repeat(4, 1fr); }
+.selection .count-5 .cell-big::before { display: none; }
+.selection .count-5 .cell-big { aspect-ratio: auto; }
+.collection-banner { position: relative; overflow: hidden; height: clamp(380px, 52vw, 88svh); background: #22170e; }
+.collection-banner img { position: absolute; inset: -12% 0; width: 100%; height: 124%; object-fit: cover; }
+@media (prefers-reduced-motion: reduce) {
+  .collection-banner img { transform: none !important; inset: 0; height: 100%; }
+}
+@media (max-width: 1120px) {
+  .selection-row { flex-direction: column; }
+  .selection-trio { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .selection-trio .cell-big { grid-row: span 2; aspect-ratio: auto; }
+  .selection-trio .cell-big:last-child { grid-column: 2 / 4; grid-row: 1 / 3; }
+  .selection-trio .cell-big::before { display: none; }
+}
+@media (max-width: 760px) {
+  .selection .cells, .selection-trio { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .selection .cell-big, .selection-trio .cell-big:last-child, .selection .count-3 .cell:first-child { grid-column: span 2; grid-row: span 1; }
+  .selection .cell-big.cell-studio::before { display: block; aspect-ratio: 1.25; }
+  .selection .cell-big:not(.cell-studio) { aspect-ratio: 4 / 5; }
+  .selection .cell-studio { --caption: 94px; }
+  .selection .cell-studio .cell-info { left: 9px; right: 8px; }
+  .selection .cell-studio .cell-flag { top: 10px; left: 9px; }
+  .collection-banner { height: min(100vw, 62svh); }
+  .explore-tile { gap: 10px; font-size: 12px; }
+}
+.st-visibility { background: #f6f4ef; border-radius: 8px; padding: 10px 12px; }
+.st-visibility .st-inline { align-items: center; justify-content: space-between; }
+.st-visibility p { margin: 6px 0 0; }
+.st-row-main .st-tag { flex: none; color: #65471f; background: #f4ebd9; }

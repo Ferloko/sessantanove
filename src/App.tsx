@@ -20,6 +20,11 @@ function ScrollToTop() {
 }
 
 export function NotFound() {
+  if (EMBEDDED) return <main className="page page-center">
+    <h1 className="display">Esta página no está visible</h1>
+    <p>Revisa la pieza, su categoría y su colección en Contenido.</p>
+    <Link href="/coleccion" className="btn btn-outline">Ver la colección</Link>
+  </main>;
   return (
     <main className="page page-center">
       <span className="eyebrow">Error 404</span>
@@ -64,7 +69,11 @@ function AtelierPill() {
 export default function App() {
   const version = useContentVersion();
   const [location, navigate] = useLocation();
-  useEffect(() => { if (!EMBEDDED) void loadPublishedContent(); }, []);
+  // Esperamos la publicación actual para no mostrar fugazmente piezas que se acaban de ocultar.
+  const [ready, setReady] = useState(EMBEDDED);
+  useEffect(() => {
+    if (!EMBEDDED) void loadPublishedContent().finally(() => setReady(true));
+  }, []);
   useEffect(() => startBridge(navigate), [navigate]);
   useEffect(() => startMotion(), []);
   useEffect(() => { reportLocation(location); }, [location]);
@@ -73,33 +82,37 @@ export default function App() {
     return <><MonogramDefs /><Suspense fallback={<main className="page page-center"><span className="spinner" /></main>}><Atelier /></Suspense></>;
   }
 
+  if (!ready) return <><Intro /><main className="page page-center"><span className="spinner" /></main></>;
+
   return (
-    <CartProvider>
-      <ScrollToTop />
-      <MonogramDefs />
-      <a className="skip-link" href="#contenido">Saltar al contenido</a>
-      <Header />
-      <div id="contenido" key={EMBEDDED ? "atelier" : version}>
-        <div className="page-fade" key={location}>
-        <Switch>
-          <Route path="/" component={Home} />
-          <Route path="/coleccion">{() => <Collection key="todo" />}</Route>
-          <Route path="/coleccion/:slug">{(params) => <Collection key={params.slug} category={params.slug} />}</Route>
-          <Route path="/linea/:slug/:gender?">{(params) => <Collection key={`${params.slug}-${params.gender}`} line={params.slug} gender={params.gender} />}</Route>
-          <Route path="/mujer">{() => <Collection key="mujer" gender="mujer" />}</Route>
-          <Route path="/hombre">{() => <Collection key="hombre" gender="hombre" />}</Route>
-          <Route path="/producto/:id">{(params) => <ProductPage id={params.id} key={params.id} />}</Route>
-          <Route path="/favoritos" component={Favorites} />
-          <Route path="/checkout" component={Checkout} />
-          <Route path="/pago/resultado" component={PaymentResult} />
-          <Route path="/pago/simulado" component={SimulatedPayment} />
-          <Route component={NotFound} />
-        </Switch>
-        </div>
-      </div>
-      <Footer />
-      <AtelierPill />
+    <>
       <Intro />
-    </CartProvider>
+      <CartProvider>
+        <ScrollToTop />
+        <MonogramDefs />
+        <a className="skip-link" href="#contenido">Saltar al contenido</a>
+        <Header />
+        <div id="contenido" key={EMBEDDED ? "atelier" : version}>
+          <div className="page-fade" key={location}>
+          <Switch>
+            <Route path="/" component={Home} />
+            <Route path="/coleccion">{() => <Collection key="todo" />}</Route>
+            <Route path="/coleccion/:slug">{(params) => <Collection key={params.slug} category={params.slug} />}</Route>
+            <Route path="/linea/:slug/:gender?">{(params) => <Collection key={`${params.slug}-${params.gender}`} line={params.slug} gender={params.gender} />}</Route>
+            <Route path="/mujer">{() => <Collection key="mujer" gender="mujer" />}</Route>
+            <Route path="/hombre">{() => <Collection key="hombre" gender="hombre" />}</Route>
+            <Route path="/producto/:id">{(params) => <ProductPage id={params.id} key={params.id} />}</Route>
+            <Route path="/favoritos" component={Favorites} />
+            <Route path="/checkout" component={Checkout} />
+            <Route path="/pago/resultado" component={PaymentResult} />
+            <Route path="/pago/simulado" component={SimulatedPayment} />
+            <Route component={NotFound} />
+          </Switch>
+          </div>
+        </div>
+        <Footer />
+        <AtelierPill />
+      </CartProvider>
+    </>
   );
 }

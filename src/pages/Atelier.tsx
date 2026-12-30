@@ -1,7 +1,7 @@
 import type { Session } from "@supabase/supabase-js";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "wouter";
-import { ART_KINDS, formatPrice, normalizeContent, type ArtKind, type Content, type Gender, type Product } from "../../shared/catalog";
+import { ART_KINDS, formatPrice, hiddenParent, normalizeContent, storefront, type Banner, type ArtKind, type Content, type Gender, type Product } from "../../shared/catalog";
 import { CONTENT_ROW } from "../../shared/config";
 import {
   addCategory, addLine, addProduct, attachImages, clone, duplicateProduct, exists, findIssues, firstHex, move, moveProductBefore,
@@ -147,6 +147,7 @@ function placeBeside(rect: Box | null): Point {
 export default function Atelier() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [admin, setAdmin] = useState<boolean | undefined>(undefined);
+  const revision = useRef<string | null>(null);
   const [base, setBase] = useState<Content | null>(null);
   const [loadError, setLoadError] = useState("");
 
@@ -166,9 +167,13 @@ export default function Atelier() {
   // Siempre se parte de lo publicado en Supabase (nunca de una copia local antigua), para no pisar cambios.
   const load = useCallback(async () => {
     setLoadError("");
-    const { data, error } = await supabase.from("sn_content").select("data").eq("id", CONTENT_ROW).maybeSingle();
+    const { data, error } = await supabase.from("sn_content").select("id,data,updated_at").in("id", [CONTENT_ROW, "atelier"]);
     if (error) { setLoadError(error.message); return; }
-    const remote = data?.data ? normalizeContent(data.data) : null;
+    const main = data.find((row) => row.id === CONTENT_ROW);
+    const complete = data.find((row) => row.id === "atelier") ?? main;
+    const remote = normalizeContent(complete?.data);
+    if (complete && !remote) { setLoadError("No se pudo leer el catálogo completo."); return; }
+    revision.current = main?.updated_at ?? null;
     setBase(remote ?? clone(getPublished()));
   }, []);
   useEffect(() => { if (admin) void load(); }, [admin, load]);
@@ -194,7 +199,7 @@ export default function Atelier() {
     );
   }
   if (!base) return <Loading />;
-  return <Studio session={session} base={base} />;
+  return <Studio session={session} base={base} revision={revision} />;
 }
 
 const Loading = () => <main className="page page-center"><span className="spinner" /></main>;
@@ -229,7 +234,7 @@ function Login() {
 // ── Estudio ──
 type Notice = { kind: "ok" | "error" | "busy"; text: string; issues?: Issue[] } | null;
 
-function Studio({ session, base }: { session: Session; base: Content }) {
+function Studio({ session, base, revision }: { session: Session; base: Content; revision: { current: string | null } }) {
   const [published, setPublishedState] = useState(base);
   const restored = useMemo(() => {
     try {
@@ -390,16 +395,31 @@ function Studio({ session, base }: { session: Session; base: Content }) {
   const publish = async () => {
     const issues = findIssues(draft);
     if (issues.length) { setNotice({ kind: "error", text: "Antes de publicar, corrige esto:", issues }); return; }
+    if (draft.products.length > 600 || draft.categories.length > 16 || draft.lines.length > 12 || draft.categories.some((category) => (category.editorials?.length ?? 0) > 6)) {
+      fail("Se superó el límite de 600 piezas, 16 categorías, 12 colecciones o 6 bloques por categoría. Los elementos ocultos también se conservan.");
+      return;
+    }
     const clean = normalizeContent(draft);
     if (!clean) { fail("El borrador no es válido."); return; }
+    if (clean.products.length !== draft.products.length || clean.categories.length !== draft.categories.length || clean.lines.length !== draft.lines.length) {
+      fail("Revisa las piezas, categorías y colecciones. Alguna perdería su ficha al publicar.");
+      return;
+    }
     setNotice({ kind: "busy", text: "Publicando…" });
-    const { error } = await supabase.from("sn_content").upsert({ id: CONTENT_ROW, data: clean, updated_at: new Date().toISOString(), updated_by: session.user.id });
+    const visible = storefront(clean);
+    const { data: updatedAt, error } = await supabase.rpc("sn_publish", {
+      full_catalog: clean, storefront: visible, expected_at: revision.current,
+    });
     if (error) { fail(error.code === "42501" ? "Tu cuenta no tiene permiso para publicar." : `No se pudo publicar: ${error.message}`); return; }
-    // Se vuelve a leer para confirmar que la tienda ya sirve exactamente lo publicado.
-    const check = await supabase.from("sn_content").select("data").eq("id", CONTENT_ROW).maybeSingle();
-    const saved = check.data?.data ? normalizeContent(check.data.data) : null;
-    if (!saved || JSON.stringify(saved) !== JSON.stringify(clean)) { fail("Se envió, pero no se pudo comprobar lo publicado. Recarga el Atelier para verificarlo."); return; }
-    setPublished(clean);
+    revision.current = updatedAt;
+    const check = await supabase.from("sn_content").select("id,data").in("id", [CONTENT_ROW, "atelier"]);
+    const saved = (id: string) => normalizeContent(check.data?.find((row) => row.id === id)?.data);
+    if (JSON.stringify(saved("atelier")) !== JSON.stringify(clean) ||
+        JSON.stringify(saved(CONTENT_ROW)) !== JSON.stringify(normalizeContent(visible))) {
+      fail("Se envió, pero no se pudo comprobar lo publicado. Recarga el Atelier para verificarlo.");
+      return;
+    }
+    setPublished(visible);
     setPublishedState(clean);
     reset(clean);
     setShowRestored(false);
@@ -552,10 +572,34 @@ const Row = ({ onClick, children, aside }: { onClick: () => void; children: Reac
   <button type="button" className="st-row" onClick={onClick}><span className="st-row-main">{children}</span>{aside}<span className="st-chevron" aria-hidden="true">›</span></button>
 );
 
+function Visibility({ hidden, change, hint, inherited }: { inherited?: boolean; hidden?: boolean; change: (value?: boolean) => void; hint?: string }) {
+  return <div className="st-visibility">
+    <div className="st-inline">
+      <strong>{hidden ? "Oculto en la tienda" : inherited ? "Oculto por el grupo" : "Visible en la tienda"}</strong>
+      <button type="button" className="st-btn is-small" onClick={() => change(hidden ? undefined : true)}>{hidden ? "Mostrar" : inherited ? "Mantener oculto" : "Ocultar"}</button>
+    </div>
+    {hint && <p className="muted small">{hint}</p>}
+  </div>;
+}
+
+function BannerForm({ banner, change, fail }: { banner?: Banner; change: (banner?: Banner) => void; fail: PanelProps["fail"] }) {
+  return <Section title="Banner entre las piezas">
+    {banner && <Visibility hidden={banner.hidden} change={(hidden) => change({ ...banner, hidden })} />}
+    <ImageDrop label="Foto panorámica" images={banner ? [banner.image] : []} onError={fail}
+      hint="Usa una foto horizontal con el motivo centrado. Se intercala en Destacados a partir de seis piezas."
+      onChange={([image]) => change(image ? { ...banner, image } : undefined)} />
+  </Section>;
+}
+
+const badge = (item: { hidden?: boolean }) => item.hidden && <em className="st-tag">Oculto</em>;
+const productBadge = (draft: Content, product: Product) => product.hidden ? badge(product)
+  : hiddenParent(draft, product) && <em className="st-tag">En grupo oculto</em>;
+
 function Overview({ draft, commit, select }: PanelProps) {
   const [query, setQuery] = useState("");
+  const [onlyHidden, setOnlyHidden] = useState(false);
   const term = query.trim().toLowerCase();
-  const results = term ? draft.products.filter((product) => product.name.toLowerCase().includes(term)).slice(0, 12) : [];
+  const results = draft.products.filter((product) => (!onlyHidden || product.hidden || hiddenParent(draft, product)) && product.name.toLowerCase().includes(term));
   return (
     <div className="st-stack">
       <div className="st-intro">
@@ -563,27 +607,28 @@ function Overview({ draft, commit, select }: PanelProps) {
         <p className="muted">Elige aquí o haz clic directamente sobre la tienda de la derecha.</p>
       </div>
       <Field label="Buscar una pieza"><input type="search" value={query} placeholder="Nombre de la pieza…" onChange={(event) => setQuery(event.target.value)} /></Field>
-      {term && (
+      <Toggle label="Solo piezas ocultas" hint="Incluye las de categorías y colecciones ocultas. Los cambios se aplican al publicar." checked={onlyHidden} onChange={setOnlyHidden} />
+      {(term || onlyHidden) && (
         <div className="st-list">
           {results.length ? results.map((product) => (
-            <Row key={product.id} onClick={() => select({ kind: "product", id: product.id })} aside={<span className="muted">{formatPrice(product.price)}</span>}><Thumb product={product} />{product.name}</Row>
-          )) : <p className="muted">Ninguna pieza se llama así.</p>}
+            <Row key={product.id} onClick={() => select({ kind: "product", id: product.id })} aside={<span className="muted">{formatPrice(product.price)}</span>}><Thumb product={product} />{product.name}{productBadge(draft, product)}</Row>
+          )) : <p className="muted">No hay piezas que coincidan.</p>}
         </div>
       )}
 
-      <Section title="Portada"><div className="st-list"><Row onClick={() => select({ kind: "hero" })}>Imagen y texto de bienvenida</Row></div></Section>
+      <Section title="Portada"><div className="st-list"><Row onClick={() => select({ kind: "hero" })}>Bienvenida y banner del catálogo{badge(draft.hero)}</Row></div></Section>
 
       <Section title="Categorías y piezas" action={<button className="st-link" onClick={() => { let slug = ""; commit((next) => { slug = addCategory(next); }); window.setTimeout(() => select({ kind: "category", slug }), 0); }}>+ Nueva</button>}>
         <div className="st-list">
           {draft.categories.map((category) => (
-            <Row key={category.slug} onClick={() => select({ kind: "category", slug: category.slug })} aside={<span className="muted">{draft.products.filter((product) => product.category === category.slug).length} piezas</span>}>{category.name}</Row>
+            <Row key={category.slug} onClick={() => select({ kind: "category", slug: category.slug })} aside={<span className="muted">{draft.products.filter((product) => product.category === category.slug).length} piezas</span>}>{category.name}{badge(category)}</Row>
           ))}
         </div>
       </Section>
 
       <Section title="Colecciones" action={<button className="st-link" onClick={() => { let slug = ""; commit((next) => { slug = addLine(next); }); window.setTimeout(() => select({ kind: "line", slug }), 0); }}>+ Nueva</button>}>
         <div className="st-list">
-          {draft.lines.map((line) => <Row key={line.slug} onClick={() => select({ kind: "line", slug: line.slug })} aside={<span className="muted">{draft.products.filter((product) => product.line === line.slug).length} piezas</span>}>{line.name}</Row>)}
+          {draft.lines.map((line) => <Row key={line.slug} onClick={() => select({ kind: "line", slug: line.slug })} aside={<span className="muted">{draft.products.filter((product) => product.line === line.slug).length} piezas</span>}>{line.name}{badge(line)}</Row>)}
         </div>
       </Section>
     </div>
@@ -595,6 +640,7 @@ function HeroForm({ draft, commit, fail }: PanelProps) {
   return (
     <div className="st-stack">
       <h2>Portada</h2>
+      <Visibility hidden={hero.hidden} change={(hidden) => commit((next) => { next.hero.hidden = hidden; })} hint="La bienvenida también se oculta si su enlace apunta a una sección oculta." />
       <ImageDrop label="Foto a pantalla completa" images={hero.image ? [hero.image] : []} onError={fail} hint="Horizontal, de al menos 1920 px. Sin foto se muestra el monograma."
         onChange={(urls) => commit((next) => { next.hero.image = urls[0] ?? ""; })} />
       <Text label="Etiqueta pequeña" value={hero.eyebrow} onChange={(value) => commit((next) => { next.hero.eyebrow = value; }, "hero-eyebrow")} />
@@ -609,6 +655,7 @@ function HeroForm({ draft, commit, fail }: PanelProps) {
           {draft.categories.map((category) => <option key={category.slug} value={`/coleccion/${category.slug}`}>{category.name}</option>)}
         </select>
       </Field>
+      <BannerForm banner={hero.banner} fail={fail} change={(banner) => commit((next) => { next.hero.banner = banner; })} />
     </div>
   );
 }
@@ -625,14 +672,16 @@ function CategoryForm({ draft, commit, select, fail, slug, createProduct }: Pane
   return (
     <div className="st-stack">
       <span className="st-kicker">Categoría</span>
+      <Visibility hidden={category.hidden} change={(hidden) => set((entry) => { entry.hidden = hidden; })} hint="Al ocultar este grupo se ocultan todas sus piezas. Al mostrarlo se conserva la visibilidad individual." />
       <Text big label="Nombre" value={category.name} onChange={(value) => set((entry) => { entry.name = value; }, `cat-name-${slug}`)} />
 
+      <BannerForm banner={category.banner} fail={fail} change={(banner) => set((entry) => { entry.banner = banner; })} />
       <Section title={`Piezas (${pieces.length})`} action={<button className="st-btn is-solid is-small" onClick={() => createProduct(slug)}>+ Nueva pieza</button>}>
         <p className="muted small">El orden es el de la cuadrícula. También puedes arrastrar las piezas en la vista previa.</p>
         <div className="st-list">
           {pieces.map((product, position) => (
             <div key={product.id} className="st-row-wrap">
-              <Row onClick={() => select({ kind: "product", id: product.id })} aside={<>{product.big && <em className="st-tag">2×2</em>}<span className="muted">{formatPrice(product.price)}</span></>}><Thumb product={product} />{product.name}</Row>
+              <Row onClick={() => select({ kind: "product", id: product.id })} aside={<>{product.big && <em className="st-tag">2×2</em>}<span className="muted">{formatPrice(product.price)}</span></>}><Thumb product={product} />{product.name}{productBadge(draft, product)}</Row>
               <div className="st-order">
                 <button disabled={position === 0} onClick={() => commit((next) => shiftProduct(next, product.id, -1))} aria-label={`Subir ${product.name}`}>↑</button>
                 <button disabled={position === pieces.length - 1} onClick={() => commit((next) => shiftProduct(next, product.id, 1))} aria-label={`Bajar ${product.name}`}>↓</button>
@@ -646,7 +695,7 @@ function CategoryForm({ draft, commit, select, fail, slug, createProduct }: Pane
       <Section title="Bloques editoriales" action={<button className="st-link" onClick={() => { set((entry) => { entry.editorials = [...(entry.editorials ?? []), { title: "Nuevo bloque", background: "linear-gradient(160deg, #e9dfcd, #f6f1e7)", position: 0 }]; }); window.setTimeout(() => select({ kind: "editorial", slug, index: (category.editorials ?? []).length }, "preview"), 0); }}>+ Añadir</button>}>
         <p className="muted small">Recuadros grandes (2×2) con foto o color, intercalados entre las piezas.</p>
         <div className="st-list">
-          {(category.editorials ?? []).map((block, at) => <Row key={at} onClick={() => select({ kind: "editorial", slug, index: at }, "preview")} aside={<span className="muted">tras la pieza {block.position}</span>}>{block.title}</Row>)}
+          {(category.editorials ?? []).map((block, at) => <Row key={at} onClick={() => select({ kind: "editorial", slug, index: at }, "preview")} aside={<span className="muted">tras la pieza {block.position}</span>}>{block.title}{badge(block)}</Row>)}
         </div>
       </Section>
 
@@ -678,6 +727,7 @@ function EditorialForm({ draft, commit, select, fail, slug, index }: PanelProps 
   return (
     <div className="st-stack">
       <span className="st-kicker">Bloque editorial · {category.name}</span>
+      <Visibility hidden={block.hidden} change={(hidden) => set((entry) => { entry.hidden = hidden; })} />
       <Text big label="Título" value={block.title} onChange={(value) => set((entry) => { entry.title = value; }, `ed-title-${slug}-${index}`)} />
       <Text label="Texto" value={block.text ?? ""} onChange={(value) => set((entry) => { entry.text = value; }, `ed-text-${slug}-${index}`)} />
       <div className="st-inline">
@@ -704,13 +754,20 @@ function LineForm({ draft, commit, select, fail, slug, toStore }: PanelProps & {
   return (
     <div className="st-stack">
       <span className="st-kicker">Colección</span>
+      <Visibility hidden={line.hidden} change={(hidden) => set((entry) => { entry.hidden = hidden; })} hint="Al ocultar este grupo se ocultan todas sus piezas. Al mostrarlo se conserva la visibilidad individual." />
       <Text big label="Nombre" value={line.name} onChange={(value) => set((entry) => { entry.name = value; }, `line-name-${slug}`)} />
       <Text label="Etiqueta pequeña" value={line.eyebrow} onChange={(value) => set((entry) => { entry.eyebrow = value; }, `line-eyebrow-${slug}`)} />
       <Text label="Título del bloque en la portada" value={line.title} onChange={(value) => set((entry) => { entry.title = value; }, `line-title-${slug}`)} />
       <ImageDrop label="Foto del bloque" images={line.image ? [line.image] : []} onError={fail} hint="Horizontal, de al menos 1920 px. Sin foto se muestra el monograma sobre el color de fondo."
         onChange={(urls) => set((entry) => { entry.image = urls[0]; })} />
       <Field label="Color de fondo (sin foto)"><input type="color" value={firstHex(line.background, "#4a3324")} onChange={(event) => set((entry) => { entry.background = `radial-gradient(120% 90% at 60% 20%, ${event.target.value} 0%, ${shade(event.target.value, -0.5)} 60%, ${shade(event.target.value, -0.72)} 100%)`; }, `line-bg-${slug}`)} /></Field>
+      <BannerForm banner={line.banner} fail={fail} change={(banner) => set((entry) => { entry.banner = banner; })} />
       <p className="muted small">{count} piezas pertenecen a esta colección; en la portada se muestran las 4 primeras. Asigna piezas a la colección desde cada pieza.</p>
+      <div className="st-list">
+        {draft.products.filter((product) => product.line === slug).map((product) => (
+          <Row key={product.id} onClick={() => select({ kind: "product", id: product.id })}><Thumb product={product} />{product.name}{productBadge(draft, product)}</Row>
+        ))}
+      </div>
       <button className="st-btn" onClick={() => toStore({ type: "sn-goto", path: `/linea/${slug}` })}>Ver la página de la colección</button>
       <details className="st-more">
         <summary>Más opciones</summary>
@@ -735,6 +792,7 @@ function ProductForm({ draft, commit, fail, publishedIds, toStore, path, id, onR
   const [sizeInput, setSizeInput] = useState("");
   const colorIndex = Math.min(active, product.colors.length - 1);
   const color = product.colors[colorIndex];
+  const parent = hiddenParent(draft, product);
   const isNewPiece = !publishedIds.has(id);
   const set = (change: (entry: Product) => void, key?: string) => commit((next) => { const entry = next.products.find((item) => item.id === id); if (entry) change(entry); }, key);
   const setColor = (change: (entry: Product["colors"][number]) => void, key?: string) => set((entry) => change(entry.colors[colorIndex]), key);
@@ -760,6 +818,8 @@ function ProductForm({ draft, commit, fail, publishedIds, toStore, path, id, onR
             : <button className="st-link" onClick={() => toStore({ type: "sn-goto", path: `/producto/${id}` })}>Ver su ficha</button>}
         </div>
       </div>
+      <Visibility inherited={Boolean(parent)} hidden={product.hidden} change={(hidden) => set((entry) => { entry.hidden = hidden; })}
+        hint={parent ? `«${parent.name}» está oculto. La pieza solo aparecerá cuando ambos estén visibles.` : "El cambio se aplica al publicar. Conservas la ficha y sus fotos."} />
       <Text big autoFocus={isNewPiece && product.name === "Nueva pieza"} label="Nombre" value={product.name} onChange={rename} />
       <Price value={product.price} onChange={(value) => set((entry) => { entry.price = value; }, `price-${index}`)} />
 

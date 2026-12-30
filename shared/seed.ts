@@ -41,13 +41,13 @@ const item = (
 });
 
 const categories: Category[] = [
-  { slug: "bolsos-mujer", name: "Bolsos de mujer" },
-  { slug: "bolsos-hombre", name: "Bolsos de hombre" },
-  { slug: "perfumes", name: "Perfumes" },
-  { slug: "joyeria", name: "Joyería" },
-  { slug: "panuelos", name: "Pañuelos y bufandas" },
-  { slug: "formales", name: "Accesorios formales" },
-  { slug: "cuidado", name: "Cuidado personal" },
+  { slug: "bolsos-mujer", name: "Bolsos de mujer", image: "/portadas/bolsos-mujer.webp", banner: { image: "/portadas/panorama-bolsos-mujer.webp" } },
+  { slug: "bolsos-hombre", name: "Bolsos de hombre", image: "/portadas/bolsos-hombre.webp", banner: { image: "/portadas/panorama-bolsos-hombre.webp" } },
+  { slug: "perfumes", name: "Perfumes", image: "/portadas/perfumes.webp", banner: { image: "/portadas/panorama-perfumes.webp" } },
+  { slug: "joyeria", name: "Joyería", image: "/portadas/joyeria.webp", banner: { image: "/portadas/panorama-joyeria.webp" } },
+  { slug: "panuelos", name: "Pañuelos y bufandas", image: "/portadas/panuelos.webp", banner: { image: "/portadas/panorama-panuelos.webp" } },
+  { slug: "formales", name: "Accesorios formales", image: "/portadas/formales.webp", banner: { image: "/portadas/panorama-formales.webp" } },
+  { slug: "cuidado", name: "Cuidado personal", image: "/portadas/cuidado.webp", banner: { image: "/portadas/panorama-cuidado.webp" } },
 ];
 
 const products: Product[] = [
@@ -279,6 +279,6 @@ const products: Product[] = [
 
 export const seed: Content = {
   /** PORTADA. `image` vacío → se muestra el monograma de la casa. */
-  hero: { image: "", eyebrow: "La Maison", title: "Sessanta Nove", cta: "Descubrir la colección", href: "/coleccion" },
+  hero: { banner: { image: "/portadas/panorama-viaje.webp" }, image: "", eyebrow: "La Maison", title: "Sessanta Nove", cta: "Descubrir la colección", href: "/coleccion" },
   lines: [], categories, products,
 };

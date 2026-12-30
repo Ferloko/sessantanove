@@ -6,7 +6,7 @@
  */
 export function startMotion(): () => void {
   // Con «reducir movimiento» se mantienen los fundidos (CSS) pero no el parallax.
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   if (!("IntersectionObserver" in window)) {
     document.documentElement.classList.add("no-motion");
     return () => undefined;
@@ -35,14 +35,16 @@ export function startMotion(): () => void {
 
   let frame = 0;
   const parallax = () => {
-    if (reduced) return;
+    if (reduced.matches) return;
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
       const height = window.innerHeight;
       document.querySelectorAll<HTMLElement>("[data-parallax]").forEach((element) => {
         const box = element.parentElement!.getBoundingClientRect();
         if (box.bottom < 0 || box.top > height) return;
-        element.style.transform = `translate3d(0, ${(-box.top * 0.22).toFixed(1)}px, 0)`;
+        const progress = 1 - 2 * (box.top + box.height) / (height + box.height);
+        const shift = element.dataset.parallax === "banner" ? progress * box.height * 0.11 : -box.top * 0.22;
+        element.style.transform = `translate3d(0, ${shift.toFixed(1)}px, 0)`;
       });
     });
   };

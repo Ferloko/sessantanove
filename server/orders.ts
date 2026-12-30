@@ -14,13 +14,10 @@ export interface Order {
 
 export class OrderError extends Error {}
 
-let syncedAt = 0;
-/** Carga en el servidor el catálogo publicado desde el modo Creador (con 20 s de caché) para cobrar los precios vigentes. */
+/** Comprueba la disponibilidad actual antes de cobrar, incluso tras ocultar una colección. */
 export async function syncCatalog(): Promise<void> {
-  if (Date.now() - syncedAt < 20_000) return;
   const published = await fetchPublishedContent();
-  if (published) applyContent(published);
-  syncedAt = Date.now();
+  if (!published || !applyContent(published)) throw new OrderError("No se pudo comprobar la disponibilidad. Vuelve a intentarlo.");
 }
 
 const MAX_QTY = 10;
